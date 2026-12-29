@@ -91,6 +91,16 @@ def test_reject_policy_link(policy):
         packages.validate_policy(True)
 
 
+def test_daemon_config_rejected_before_manager():
+    def run(argv):
+        assert argv[0] == "runuser"
+        assert argv[-1].endswith("/.config/docker/daemon.json")
+        raise ValueError("unexpected file")
+
+    with pytest.raises(ValueError, match="unexpected daemon configuration"):
+        runtime.engine(run, POOLS[0], True)
+
+
 def test_live_maps():
     runtime.verify_map("  0 2200 1\n1 300000 65536\n", POOLS[0])
     for invalid in ("0 2201 1 1 300000 65536", "0 2200 1", "0 2200 1 1 300001 65536"):

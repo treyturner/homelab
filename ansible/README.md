@@ -69,7 +69,9 @@ As each locked UID the role invokes the packaged setup tool with a fixed PATH
 and a ready user bus. It verifies unit provenance, the rootless context, live
 namespace mappings, selected processes and controller placement. Keep the
 expected generated unit digest synchronized with the reviewed package and PATH.
-User-owned services remain under the control of that UID. Anyone with the
+Use this qualification play only while idle. It rejects additional daemon
+configuration and engine TCP listeners. A lingering service starts at boot
+before any later role checks. User-owned services remain under the control of that UID. Anyone with the
 engine socket can act with the identity's access. No connection to Forgejo
 is configured and no real workload is authorized by a successful bootstrap.
 

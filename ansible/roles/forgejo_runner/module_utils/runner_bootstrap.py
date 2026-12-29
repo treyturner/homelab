@@ -131,6 +131,11 @@ def converge(module, run):
         changed = engine(run, pool, complete) or changed
         require(checkpoint != "engine", "qualification stop after engine")
     inspect_host(module)
+    listeners = run(["ss", "-H", "-ltnp"])
+    require(
+        not any(f'"{name}"' in listeners for name in ("dockerd", "rootlesskit", "containerd")),
+        "unexpected engine TCP listener on idle guest",
+    )
     if not complete:
         install_file(DONE, b"verified")
     return changed

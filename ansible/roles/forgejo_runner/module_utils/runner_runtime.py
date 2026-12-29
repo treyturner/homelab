@@ -218,6 +218,12 @@ def engine(run, pool, complete):
             time.sleep(0.5)
         raise ValueError("user socket deadline")
 
+    try:
+        for item in (home + "/.config/docker/daemon.json", home + "/.config/docker/daemon.d"):
+            user("test", "!", "-e", item)
+            user("test", "!", "-L", item)
+    except ValueError as exc:
+        raise ValueError("unexpected daemon configuration") from exc
     unit = home + "/.config/systemd/user/docker.service"
     flag = STATE / f"engine-{uid}"
     if flag.exists():
