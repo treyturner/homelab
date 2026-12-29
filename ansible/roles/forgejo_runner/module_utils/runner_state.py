@@ -31,6 +31,9 @@ Signed-By: /etc/apt/keyrings/docker.asc
 SYSTEM_UNITS = ("docker.service", "docker.socket", "containerd.service")
 
 
+DOCKER_ASC_SHA256 = "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"
+
+
 def inspect_host(module):
     require(
         hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
@@ -143,7 +146,29 @@ def inspect_host(module):
             installed[name] = version
     check_packages(installed, docker["packages"], managed)
     require(not any(u.pw_name == "forgejo-runner" for u in users), "legacy identity")
+    rc, diversions, _ = module.run_command(["dpkg-divert", "--list"])
+    require(
+        rc == 0
+        and not any(
+            token in diversions for token in ("docker", "containerd", "rootlesskit", "/runc")
+        ),
+        "diverted runtime",
+    )
+    if os.path.lexists(KEY):
+        require(
+            managed
+            and KEY.resolve() == KEY
+            and KEY.is_file()
+            and KEY.stat().st_uid == 0
+            and hashlib.sha256(KEY.read_bytes()).hexdigest() == DOCKER_ASC_SHA256,
+            "untrusted keyring",
+        )
     paths = [
+        "/usr/local/bin/forgejo-runner",
+        "/usr/bin/forgejo-runner",
+        "/etc/systemd/system/forgejo-runner.service",
+        "/etc/systemd/user/docker.service",
+        "/usr/local/bin/rootlesskit",
         "/usr/share/docker.io/contrib/docker",
         "/run/docker.sock",
         "/run/containerd/containerd.sock",
@@ -155,6 +180,16 @@ def inspect_host(module):
         "/usr/local/bin/dockerd",
     ]
     if not managed:
+        for account in users:
+            if account.pw_dir in ("/", "/nonexistent"):
+                continue
+            for suffix in (
+                ".docker",
+                ".local/share/docker",
+                ".config/systemd/user/docker.service",
+                ".runner",
+            ):
+                paths.append(Path(account.pw_dir) / suffix)
         paths.extend(
             [
                 KEY,
@@ -189,4 +224,4 @@ def inspect_host(module):
             )
         else:
             require("download.docker.com" not in src.read_text().lower(), "duplicate Docker source")
-    return docker, managed
+    return docker, managed, installed

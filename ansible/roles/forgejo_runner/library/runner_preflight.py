@@ -16,7 +16,7 @@ def main():
     from ansible.module_utils.runner_state import inspect_host
 
     try:
-        _, managed = inspect_host(module)
+        _, managed, _ = inspect_host(module)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         module.fail_json(
             msg="Preflight rejected: "
