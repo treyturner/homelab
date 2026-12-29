@@ -1,4 +1,14 @@
 ---
+- name: Validate inventory selection
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Refuse empty or ambiguous runner group
+      ansible.builtin.assert:
+        that: (groups['runner_guest'] | default([]) | length) == 1
+
 - name: Inspect the dedicated runner guest
   hosts: runner_guest
   gather_facts: false

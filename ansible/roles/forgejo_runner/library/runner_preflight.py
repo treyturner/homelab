@@ -2,17 +2,19 @@
 """Check staged identities and package contract. Never mutate the target."""
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.runner_state import inspect_host
 
 
 def main():
     module = AnsibleModule(
         argument_spec={
             "pools": {"type": "list", "elements": "dict", "required": True, "no_log": True},
+            "machine_sha256": {"type": "str", "required": True, "no_log": True},
             "manifest": {"type": "str", "required": True},
         },
         supports_check_mode=True,
     )
+    from ansible.module_utils.runner_state import inspect_host
+
     try:
         _, managed = inspect_host(module)
     except (OSError, KeyError, TypeError, ValueError) as exc:

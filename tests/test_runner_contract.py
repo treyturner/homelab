@@ -102,6 +102,21 @@ def test_provenance():
             check_transaction(transaction, versions)
 
 
+def test_partial_install_is_not_completion():
+    pins = package_set(LOCK)["packages"]
+    with pytest.raises(ValueError):
+        check_packages({}, pins, True, complete=True)
+    with pytest.raises(ValueError):
+        check_ranges("", set(), POOLS, True, complete=True)
+    good = "Inst docker-ce (1 Docker CE:resolute [amd64])"
+    versions = {"docker-ce": "1"}
+    check_transaction(good + "\nInst uidmap (1 Ubuntu:26.04/resolute [amd64])", versions)
+    check_transaction("", versions, {"docker-ce"})
+    for bad in ["", good + "\nInst uidmap (1 Unknown [amd64])", good + "\n" + good]:
+        with pytest.raises(ValueError):
+            check_transaction(bad, versions)
+
+
 def test_offline_profiles():
     for pool in POOLS:
         config = candidate(pool, IMAGE)

@@ -2,7 +2,9 @@
 
 Use a reviewed external inventory with exactly one SSH host in `runner_guest`.
 Pin its host key independently, require strict verification and use a dedicated
-operator key. Never put addresses, SSH options, inventory, credentials or
+operator key. Supply forgejo_runner_machine_sha256 from an independently
+verified sha256sum of the guest's /etc/machine-id including its final newline.
+Keep this pin in the private inventory. Run the whole play without a host limit. Never put addresses, SSH options, inventory, credentials or
 deployment reports in this tree. Run from the repository root after `make setup`.
 
     .venv/bin/ansible-playbook -i "$INVENTORY" ansible/runner.yml --check

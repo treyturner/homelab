@@ -93,7 +93,7 @@ def validate(pools, cpus, memory_mib):
     require(sum(p["cpu_percent"] for p in pools) + 100 <= cpus * 100, "CPU reserve")
 
 
-def check_ranges(records, accounts, pools, managed):
+def check_ranges(records, accounts, pools, managed, complete=False):
     """Allow an exact, single, previously managed mapping per UID and namespace."""
     ranges = []
     for line in records.splitlines():
@@ -119,9 +119,15 @@ def check_ranges(records, accounts, pools, managed):
                 found = True
             else:
                 require(right <= start or left >= end, "foreign subordinate range")
+        require(found or not complete, "incomplete subordinate map")
 
 
-def check_packages(installed, packages, managed):
+def check_packages(installed, packages, managed, complete=False):
+    if complete:
+        require(
+            all(name in installed or entry.get("optional") for name, entry in packages.items()),
+            "incomplete engine",
+        )
     require(not CONFLICTS.intersection(installed), "conflicting packages")
     for name in installed.keys() & packages.keys():
         require(
@@ -132,7 +138,8 @@ def check_packages(installed, packages, managed):
         )
 
 
-def check_transaction(output, versions):
+def check_transaction(output, versions, installed=()):
+    seen = set()
     for line in output.splitlines():
         if line.startswith(("Remv ", "Purg ")):
             raise ValueError("unexpected removal")
@@ -140,11 +147,25 @@ def check_transaction(output, versions):
             name = line.split()[1].split(":")[0]
             require(not line.split(" ", 2)[2].startswith("["), "unexpected upgrade")
             require(name not in CONFLICTS, "conflicting provider")
+            require(name not in seen, "duplicate package")
+            seen.add(name)
             if name in versions:
                 require(
                     f"({versions[name]} " in line and "Docker CE:resolute" in line,
                     "wrong package source or version",
                 )
+            else:
+                require(
+                    re.fullmatch(
+                        r"Inst \S+ \(\S+ Ubuntu:26\.04/resolute(?:-updates|-security)?"
+                        r"(?:, Ubuntu:26\.04/resolute(?:-updates|-security)?)* \[(?:amd64|all)\]\)",
+                        line,
+                    ),
+                    "untrusted dependency",
+                )
+    require(
+        seen.intersection(versions) == set(versions).difference(installed), "incomplete transaction"
+    )
 
 
 def candidate(pool, image):

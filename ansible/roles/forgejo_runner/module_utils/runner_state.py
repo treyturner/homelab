@@ -1,6 +1,7 @@
 """Read host state without probing a Docker socket or starting services."""
 
 import grp
+import hashlib
 import os
 import platform
 import pwd
@@ -31,6 +32,11 @@ SYSTEM_UNITS = ("docker.service", "docker.socket", "containerd.service")
 
 
 def inspect_host(module):
+    require(
+        hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
+        == module.params["machine_sha256"],
+        "wrong target",
+    )
     pools = module.params["pools"]
     docker = package_set(module.params["manifest"])
     release = platform.freedesktop_os_release()
@@ -132,9 +138,11 @@ def inspect_host(module):
     installed = {}
     for line in out.splitlines():
         name, status, version = line.split()
+        require(status in ("ii", "hi", "rc", "un"), "unhealthy dpkg state")
         if status not in ("rc", "un"):
             installed[name] = version
     check_packages(installed, docker["packages"], managed)
+    require(not any(u.pw_name == "forgejo-runner" for u in users), "legacy identity")
     paths = [
         "/usr/share/docker.io/contrib/docker",
         "/run/docker.sock",
