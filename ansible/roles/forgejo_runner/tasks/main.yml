@@ -1,5 +1,5 @@
 ---
-- name: Verify package provenance policy, identity ownership and aggregate limits
+- name: Inspect the guest or explicitly qualify and bootstrap its rootless engines
   runner_preflight:
     checkpoint: "{{ forgejo_runner_checkpoint | default('none') }}"
     operation: "{{ forgejo_runner_action | default('inspect') }}"

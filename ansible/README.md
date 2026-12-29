@@ -1,4 +1,4 @@
-# Staged runner contract
+# Single-guest runner bootstrap
 
 Use a reviewed external inventory with exactly one SSH host in `runner_guest`.
 Pin its host key independently, require strict verification and use a dedicated
@@ -29,3 +29,74 @@ To qualify the parser locally, first authenticate the signed binary using
 absolute path and run `make test`. The isolated test checks the pinned hash,
 renders each profile without any connections and expects the daemon's explicit
 zero-connection exit. No registration, job or credential is involved.
+
+## Opt-in installation
+
+Use only on an authorized dedicated, pristine Ubuntu Server 26.04.1 amd64 guest.
+Require ext4 on a block device, a working clock, DNS, CA roots, curl, GnuPG,
+systemd, cgroup v2, AppArmor, the Ubuntu rootlesskit policy, Python 3, an SSH
+operator with unattended sudo and a tested recovery path. This VM profile
+includes the QEMU guest agent. Check the image and host identity separately.
+Keep private inventory and evidence outside this checkout. Run the following
+commands from a reviewed revision, with pools and the machine pin in inventory.
+
+```sh
+play=.venv/bin/ansible-playbook
+"$play" -i "$INVENTORY" ansible/runner.yml --check
+"$play" -i "$INVENTORY" ansible/runner.yml -e forgejo_runner_action=qualify
+"$play" -i "$INVENTORY" ansible/runner.yml -e forgejo_runner_action=bootstrap
+```
+
+The default and check mode only inspect. On a clean guest, qualify resolves
+the proposed transaction using isolated APT lists and downloads the packages
+in temporary storage. Bootstrap repeats that verification before claiming the
+guest. It records the pool and manifest digest under /var/lib/homelab-runner,
+masks the three system units and uses a temporary service-start policy during
+installation. Existing regular executable policies are preserved by hard link.
+The signed repository and exact APT preferences remain for future review.
+No unattended Docker upgrades are intended. Review distro update policy
+separately. Sources are scoped to the archive keys. Compose is omitted.
+
+The role requires the Ubuntu AppArmor exception for the packaged RootlessKit,
+loads nf_tables for the nft backend, and installs drop-ins for the specific
+UIDs. The slice caps the entire identity including the manager and container
+scopes. MemoryHigh is 90% rounded down in MiB, swap is zero, and block
+bandwidth is 64 MB/s read and 32 MB/s write in decimal units. Storage admission
+requires 16 GiB and 100,000 inodes free on /var/lib. These are qualification
+defaults. Free-space checks provide no ongoing filesystem quota.
+
+As each locked UID the role invokes the packaged setup tool with a fixed PATH
+and a ready user bus. It verifies unit provenance, the rootless context, live
+namespace mappings, selected processes and controller placement. Keep the
+expected generated unit digest synchronized with the reviewed package and PATH.
+User-owned services remain under the control of that UID. Anyone with the
+engine socket can act with the identity's access. No connection to Forgejo
+is configured and no real workload is authorized by a successful bootstrap.
+
+## Recovery and independent checks
+
+On a disposable guest only, add one `-e forgejo_runner_checkpoint=VALUE` to
+the bootstrap invocation. Each checkpoint deliberately fails. Reuse identical
+inputs, advance to the next checkpoint, then omit the option to finish.
+
+| Value | Independent observation before resuming |
+| --- | --- |
+| preconfigure | APT pre-install hook fails before unpack. Check policy inode, owner, mode, digest or absence, masks, dpkg audit and system journal. |
+| identities | Verify locked users, 0700 homes, matching unique subordinate maps and per-UID drop-ins. |
+| engine | Verify the first user service and record its start time. Confirm the next apply preserves it. |
+
+Run bootstrap twice, then reboot under operator control. Before invoking any
+service UID, verify a new boot ID, manager sessions, user sockets, private
+containerd processes and inactive masked system units. Compare process and
+unit start times and hashes across the repeat. Inspect each real container
+PID's cgroup and the enclosing user slice under bounded load. Compare
+cpu.stat throttling and usage deltas, verify peer socket denial, and remove
+only the probe resources. Recheck the full play for zero changes.
+
+After a crash, inspect the package database, journal and policy before
+continuing. A known guarded transaction can restore its prior policy on
+a healthy rerun. When dpkg is unhealthy or ownership, unit bytes or mappings
+are ambiguous, stop. Preserve private evidence, recover the original policy
+under operator review and coordinate a clean rebuild. Never clear the state
+directory to force adoption or revert a disk with live registrations.
+This role does not upgrade, convert or retire a host.
