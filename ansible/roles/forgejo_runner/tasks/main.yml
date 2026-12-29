@@ -1,0 +1,5 @@
+---
+- name: Verify package provenance policy, identity ownership and aggregate limits
+  runner_preflight:
+    pools: "{{ forgejo_runner_pools }}"
+    manifest: "{{ lookup('ansible.builtin.file', playbook_dir + '/../docs/candidates.toml', rstrip=false) }}"

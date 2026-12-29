@@ -8,5 +8,5 @@ changes before execution. Use isolated hosted infrastructure for untrusted code.
 Keep private configuration and evidence outside the checkout, even in ignored
 files. Use synthetic examples and report the exact tested revision and gaps.
 
-The current scope is local verification and candidate metadata. A passing
+Use the staged role only on an explicitly authorized guest. A passing
 fixture grants no authority to deploy, register, publish, merge or cut over.
