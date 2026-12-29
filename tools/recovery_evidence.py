@@ -82,6 +82,7 @@ def check(window, samples, watch):
         ("configure", w.interrupted, unpacked, "hook-abort"),
         ("failed", w.interrupted, unpacked, "apt-failed"),
         ("refusal", w.interrupted, unpacked, "unhealthy-dpkg"),
+        ("repair-start", w.interrupted, unpacked, "named-repair"),
         ("repair", w.complete, installed, "guarded-audit-clean"),
         ("apply", w.complete, installed, "success"),
         ("repeat", w.complete, installed, "unchanged"),
@@ -94,11 +95,12 @@ def check(window, samples, watch):
             and type(row.at) is int
             and last < row.at <= min(w.deadline, watch.end)
             and (row.phase, row.packages, row.ce, row.status) == (phase, packages, ce, status)
-            and row.policy == (w.guard if phase in ("masked", "configure") else w.original_policy)
+            and row.policy
+            == (w.guard if phase in ("masked", "configure", "repair-start") else w.original_policy)
             and (phase == "baseline" or row.masks is True)
             and re.fullmatch("[a-f0-9]{64}", row.state),
             "unexpected phase evidence",
         )
         last = row.at
     require(samples[3].state == samples[4].state, "refusal changed guest")
-    require(samples[6].state == samples[7].state, "repeat changed guest")
+    require(samples[7].state == samples[8].state, "repeat changed guest")

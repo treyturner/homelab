@@ -89,13 +89,21 @@ def _timeout(client, deadline):
 
 
 def _ping(directory, name, uid):
-    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
+    try:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except PermissionError:
+        info = None
+    if info and (not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid):
         return "error"
     deadline = time.monotonic() + TIMEOUT
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         _timeout(client, deadline)
-        client.connect(f"/proc/self/fd/{directory}/{name}")
+        try:
+            client.connect(f"/proc/self/fd/{directory}/{name}")
+        except PermissionError:
+            return "denied"
+        if info is None:
+            return "error"
         peer = client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
         _, peer_uid, _ = struct.unpack("iII", peer)
         if peer_uid != uid:
@@ -134,7 +142,11 @@ def _probe(path, check, value):
             child = os.open(part, DIR, dir_fd=fd)
             os.close(fd)
             fd = child
-        return check(fd, path.name, value)
+        try:
+            return check(fd, path.name, value)
+        except PermissionError:
+            # Only traversal or connect denial demonstrates socket isolation.
+            return "error" if check is _ping else "denied"
     except OSError as exc:
         if exc.errno in (errno.EACCES, errno.EPERM):
             return "denied"

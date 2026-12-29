@@ -134,3 +134,21 @@ def test_cli_refusal_redacts_inputs_and_missing_actor(monkeypatch, capsys, plan)
     monkeypatch.setattr(probe.os, "geteuid", lambda: 0)
     with pytest.raises(ValueError, match="outside the approved matrix"):
         probe.run_row(plan)
+
+
+def test_post_connect_error_is_not_isolation(tmp_path, monkeypatch):
+    endpoint = tmp_path / "docker.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(endpoint))
+        listener.listen()
+        listener.settimeout(1)
+
+        def denied(*_):
+            raise PermissionError("post-connect failure")
+
+        monkeypatch.setattr(socket.socket, "getsockopt", denied)
+        assert probe._probe(endpoint, probe._ping, os.getuid()) == "error"
+        peer, _ = listener.accept()
+        peer.close()
+        monkeypatch.setattr(socket.socket, "connect", denied)
+        assert probe._probe(endpoint, probe._ping, os.getuid()) == "denied"

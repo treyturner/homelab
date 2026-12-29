@@ -75,7 +75,10 @@ possible. Keep the private evidence even on failure.
   pool's actual engine, containerd, build_cache and workspace anchor, with
   expected path and device (major:minor). Compare before, after and cleanup
   with `verify` and preapproved max_growth and max_residue byte/inode pairs.
-  Only pressure small isolated test volumes. Confirm mount namespace, quotas
+  Authenticate each report externally and bind all samples to the same
+  guest, boot, approved target set, fresh challenge and time window. Never
+  compare reports across boots. Use capture --allowance BYTES INODES before
+  loading the volume. Only pressure small isolated test volumes. Confirm mount namespace, quotas
   and backing devices independently. Shared free space cannot prove a hard
   per-user limit.
 * These host checks leave container reachability, actual UID/GID maps, network
