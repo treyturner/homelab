@@ -1,0 +1,39 @@
+---
+# Reserved synthetic scopes. No endpoint, registration or live credential.
+forgejo_runner_pools:
+  - key: alpha
+    purpose: ordinary
+    scope: org/alpha
+    uid: 2200
+    subid_start: 300000
+    label: fixture-alpha
+    cpu_percent: 150
+    memory_mib: 1024
+    tasks: 384
+  - key: beta
+    purpose: ordinary
+    scope: org/beta
+    uid: 2201
+    subid_start: 365536
+    label: fixture-beta
+    cpu_percent: 150
+    memory_mib: 1024
+    tasks: 384
+  - key: shared
+    purpose: general
+    scope: repo/sample/shared
+    uid: 2202
+    subid_start: 431072
+    label: fixture-shared
+    cpu_percent: 100
+    memory_mib: 768
+    tasks: 384
+  - key: alpha-build
+    purpose: docker
+    scope: repo/alpha/build
+    uid: 2203
+    subid_start: 496608
+    label: fixture-alpha-build
+    cpu_percent: 300
+    memory_mib: 2048
+    tasks: 384

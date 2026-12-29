@@ -3,7 +3,7 @@
 This repository starts with a reproducible check suite for infrastructure changes.
 Its first deployment target is a single Ubuntu VM running Forgejo jobs with
 rootless Docker. The current tree verifies a synthetic example and candidate
-package metadata. It contains no deployment role and cannot provision a machine.
+package metadata. The [staged role](ansible/README.md) checks a dedicated guest without registration.
 
 ## Run the checks
 

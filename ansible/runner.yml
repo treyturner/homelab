@@ -1,0 +1,25 @@
+---
+- name: Validate inventory selection
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Refuse empty or ambiguous runner group
+      ansible.builtin.assert:
+        that: (groups['runner_guest'] | default([]) | length) == 1
+
+- name: Inspect the dedicated runner guest
+  hosts: runner_guest
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Require precisely one Linux guest via SSH
+      ansible.builtin.assert:
+        that:
+          - groups['runner_guest'] | length == 1
+          - ansible_connection | default('ssh') == 'ssh'
+          - inventory_hostname not in ['localhost', '127.0.0.1', '::1']
+  roles:
+    - forgejo_runner

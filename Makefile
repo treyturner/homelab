@@ -1,6 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 export PATH := $(CURDIR)/.venv/bin:$(CURDIR)/.tools:$(PATH)
+export ANSIBLE_MODULE_UTILS := $(CURDIR)/ansible/roles/forgejo_runner/module_utils
 export ANSIBLE_HOME := $(CURDIR)/.cache/ansible
 export ANSIBLE_LOCAL_TEMP := $(ANSIBLE_HOME)/tmp
 export ANSIBLE_NOCOLOR := 1
@@ -17,11 +18,11 @@ setup:
 	python tools/bootstrap.py
 
 lint: setup
-	ruff check tools tests
-	ruff format --check tools tests
-	yamllint .github examples tests/playbooks .yamllint.yml
+	ruff check tools tests ansible
+	ruff format --check tools tests ansible
+	yamllint .github ansible examples tests/playbooks .yamllint.yml
 	actionlint .github/workflows/verify.yml
-	ansible-lint --offline $(PLAY)
+	ansible-lint --offline $(PLAY) ansible/runner.yml
 	ansible-playbook --syntax-check -i $(INVENTORY) $(PLAY)
 
 test: setup
