@@ -79,7 +79,8 @@ def test_recover_stale_guard(policy):
     packages.BACKUP.write_bytes(b"original")
     policy.write_text(packages.GUARD)
     policy.chmod(0o755)
-    (packages.STATE / "guard").touch()
+    packages.BACKUP.chmod(0o755)
+    (packages.STATE / "guard").write_bytes(packages.policy_receipt(packages.BACKUP))
     packages.validate_policy(True)
     packages.restore()
     assert policy.read_bytes() == b"original"
@@ -119,3 +120,26 @@ def test_budget_rendering():
         assert f"TasksMax={pool['tasks']}" in text
         assert "MemorySwapMax=0" in text and "IOWriteBandwidthMax=" in text
         assert "Delegate=cpu cpuset io memory pids" in text
+
+
+@pytest.mark.parametrize("damage", ["missing", "changed", "mode", "replaced", "old-marker"])
+def test_policy_recovery_requires_original(policy, damage):
+    policy.write_bytes(b"original")
+    policy.chmod(0o755)
+    with pytest.raises(ValueError, match="prior policy evidence"):
+        with packages.guarded():
+            if damage == "missing":
+                packages.BACKUP.unlink()
+            elif damage == "changed":
+                packages.BACKUP.write_bytes(b"modified")
+            elif damage == "mode":
+                packages.BACKUP.chmod(0o750)
+            elif damage == "replaced":
+                replacement = policy.parent / "replacement"
+                replacement.write_bytes(b"original")
+                replacement.chmod(0o755)
+                replacement.replace(packages.BACKUP)
+            else:
+                (packages.STATE / "guard").write_bytes(b"install\n")
+    assert policy.read_text() == packages.GUARD
+    assert (packages.STATE / "guard").exists()

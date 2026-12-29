@@ -5,6 +5,7 @@ import hashlib
 import os
 import platform
 import pwd
+import re
 import stat
 from pathlib import Path
 
@@ -32,6 +33,42 @@ SYSTEM_UNITS = ("docker.service", "docker.socket", "containerd.service")
 
 
 DOCKER_ASC_SHA256 = "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570"
+
+
+DAMAGED = (
+    "unhealthy dpkg state. Stop and inspect dpkg --audit and package statuses. "
+    "See docs/guest-recovery.md for guarded operator repair or clean rebuild"
+)
+
+
+def package_inventory(module, pins):
+    fields = "\t".join(("${Package}", "${Architecture}", "${db:Status-Abbrev}", "${Version}"))
+    rc, out, _ = module.run_command(
+        ["dpkg-query", "-W", "-f=" + fields + "\n"], expand_user_and_vars=False
+    )
+    require(rc == 0 and out, "package discovery failed")
+    installed = {}
+    seen = set()
+    for line in out.splitlines():
+        row = line.split("\t")
+        require(len(row) == 4, DAMAGED)
+        name, arch, status, version = row
+        require(
+            re.fullmatch("[a-z0-9][a-z0-9.+-]+", name)
+            and status in ("ii ", "hi ", "rc ", "un ")
+            and (not arch or re.fullmatch("[a-z0-9][a-z0-9-]*", arch)),
+            DAMAGED,
+        )
+        require((name, arch) not in seen, DAMAGED)
+        seen.add((name, arch))
+        if status in ("rc ", "un "):
+            continue
+        require(arch and re.fullmatch("[a-zA-Z0-9.+:~-]+", version), DAMAGED)
+        require(name not in pins or arch == "amd64", "unexpected engine architecture")
+        # Unrelated multiarch packages cannot hide a native version.
+        if arch in ("all", "amd64") or name not in installed:
+            installed[name] = version
+    return installed
 
 
 def inspect_host(module):
@@ -134,16 +171,7 @@ def inspect_host(module):
             pools,
             managed,
         )
-    rc, out, _ = module.run_command(
-        ["dpkg-query", "-W", "-f=" + "${Package} ${db:Status-Abbrev} ${Version}\\n"]
-    )
-    require(rc == 0, "package discovery failed")
-    installed = {}
-    for line in out.splitlines():
-        name, status, version = line.split()
-        require(status in ("ii", "hi", "rc", "un"), "unhealthy dpkg state")
-        if status not in ("rc", "un"):
-            installed[name] = version
+    installed = package_inventory(module, docker["packages"])
     check_packages(installed, docker["packages"], managed)
     require(not any(u.pw_name == "forgejo-runner" for u in users), "legacy identity")
     rc, diversions, _ = module.run_command(["dpkg-divert", "--list"])
