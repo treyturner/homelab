@@ -61,6 +61,7 @@ class History:
     tasks: tuple[Task, ...]
     terminal: str
     candidate: Registration
+    advertised: str
     polling: bool  # throughout the evidence window
     eligible: tuple[int, ...]  # union of effective matching registrations
     cancelled_at: int | None = None
@@ -116,7 +117,11 @@ def verify(expected, history, host):
     require(history.start <= e.submitted < history.through <= e.deadline)
     require(type(history.gaps) is int and history.gaps == 0)
     scope = e.owner == r.owner and (r.repo is None or r.repo == e.repo)
-    require(history.candidate == r and history.polling is (expected.case != "offline"))
+    require(
+        history.advertised == e.label
+        and history.candidate == r
+        and history.polling is (expected.case != "offline")
+    )
     require(type(history.eligible) is tuple)
     positive(*history.eligible)
     require(history.eligible == ((r.number,) if scope else ()))
@@ -174,11 +179,22 @@ def verify_batch(plans, histories, hosts):
 
 
 @dataclass(frozen=True)
+class Request:
+    # The target digest binds both operations to one approved disposable object.
+    target: str
+    operation: str
+    read_id: int
+    write_id: int
+
+
+@dataclass(frozen=True)
 class Canary:
     """Opaque observer-side principal handle. Never record a token or its hash."""
 
     event: Event
     surface: str
+    observed_request: Request
+    audit_request: Request
     read_as: int
     write_as: int
     read_status: int
@@ -190,15 +206,26 @@ class Canary:
     observed: int
 
 
-def verify_denials(plan, history, host, principal, receipts):
+def verify_denials(plan, history, host, principal, approved, receipts):
     """Check policy evidence only for an assigned disposable successful job."""
     verify(plan, history, host)
     positive(principal)
     require(plan.case == "success")
     pending = {"git", "package", "release", "registry"}
+    require(set(approved) == pending)
+    ids = set()
     for row in receipts:
         require(row.event == plan.event and row.surface in pending)
         pending.remove(row.surface)
+        request = approved[row.surface]
+        require(row.observed_request == row.audit_request == request)
+        require(re.fullmatch("[a-f0-9]{64}", request.target) and request.operation.strip())
+        positive(request.read_id, request.write_id)
+        require(
+            request.read_id != request.write_id
+            and not ids.intersection((request.read_id, request.write_id))
+        )
+        ids.update((request.read_id, request.write_id))
         positive(row.read_as, row.write_as, row.observed, row.read_status, row.write_status)
         require(host.task.start <= row.observed < host.task.finish)
         require(
@@ -214,7 +241,23 @@ def verify_denials(plan, history, host, principal, receipts):
 
 
 @dataclass(frozen=True)
+class Drain:
+    event: Event
+    boot: str
+    incumbent: Registration
+    held_at: int
+    empty_at: int
+    stopped_at: int
+    held_until: int
+    replacement_started: int
+    remaining_jobs: int
+    resumed_polls: int
+    gaps: int
+
+
+@dataclass(frozen=True)
 class Revocation:
+    drain: Drain
     event: Event
     retired: Registration
     replacement: Registration
@@ -248,6 +291,26 @@ def verify_rotation(before, replacement, rebooted, receipt):
         return e.owner, e.repo, e.label, e.checkout, e.workflow, e.ref
 
     require(workload(old) == workload(new) == workload(final))
+    drain = receipt.drain
+    require(drain.event == new.event and drain.boot == old.boot and drain.incumbent == a)
+    positive(
+        drain.held_at, drain.empty_at, drain.stopped_at, drain.held_until, drain.replacement_started
+    )
+    require(
+        histories[0].through
+        <= drain.held_at
+        <= drain.empty_at
+        < drain.stopped_at
+        < drain.replacement_started
+        <= histories[1].start
+    )
+    require(receipt.revoked_at <= drain.held_until <= new.event.deadline)
+    require(
+        all(
+            type(n) is int and n == 0
+            for n in (drain.remaining_jobs, drain.resumed_polls, drain.gaps)
+        )
+    )
     positive(receipt.revoked_at, receipt.checked_at, receipt.observed_until)
     require(receipt.event == new.event and receipt.retired == a and receipt.replacement == b)
     require(

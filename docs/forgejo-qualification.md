@@ -24,7 +24,7 @@ manual dispatch, subject to verification on the selected build.
 * The authenticated server history must cover submission through terminal
   status, every attempt to assign this job, and effective matching runner IDs
   across all scopes, including offline registrations. Check continuous polling
-  state independently. For a queued negative, wait the agreed interval and
+  state and the candidate's actual advertised label independently. For a queued negative, wait the agreed interval and
   verify cancellation without any task. Keep the intended runner online for
   wrong-owner and unlisted-repository negatives. A polling gap fails the test.
 * An independent host observer maps task and service process to registration,
@@ -43,7 +43,8 @@ between calls or prove completeness of the planned campaign.
 for Git, packages, releases and registry. A separate canary approval is
 required. Use only valid disposable operations with a successful read under
 the same live job principal and verified unchanged inventory and audit trail.
-Use an opaque observer handle for the principal. Never store a token or
+Bind each approved target digest, operation and request IDs to both the
+observed requests and the audit trail. Use an opaque handle for the principal. Never store a token or
 token digest. Missing objects, invalid requests, egress failure or a branch
 rule alone cannot prove this. A surface that cannot be verified blocks
 qualification. Stop and revoke on any unexpected write.
@@ -51,8 +52,8 @@ qualification. Stop and revoke on any unexpected write.
 `verify_rotation` requires separate old, replacement and post-boot assignments,
 a matched revocation, a successful replacement authentication control and
 continuous evidence of no successful old polling. Prove the old credential
-was actually rejected. Preserve the independent admission hold, drain and
-cleanup evidence. Never restore a suspect registration.
+was actually rejected. Require independent evidence of an admission hold through revocation,
+zero jobs and stopped polling before starting the replacement. Never restore a suspect registration.
 
 ## Service and Docker tests still required privately
 
@@ -83,7 +84,9 @@ cold boot, builders, caches, scratch paths and network disposal independently.
 namespace, family and path with `cases(plan)`. Join host and target evidence
 using `verify`. Require independent reachability controls before and after
 each observation. Exercise both bridge and Docker host mode. An independently
-proved admission block can replace host-mode traffic evidence. Missing IPv6,
+proved admission block can replace host-mode traffic evidence only for a direct
+Docker API request on the same dedicated UID and engine with a working
+bridge launch. A workflow or wrapper rejection cannot establish this. Missing IPv6,
 family fallback, an unresponsive target or an unobserved policy decision
 cannot count as denial. Use synthetic destinations representing management,
 metadata, secret service and peer pools. Never target real protected services.

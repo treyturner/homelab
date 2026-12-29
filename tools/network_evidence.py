@@ -74,7 +74,9 @@ class AdmissionObservation:
     host_namespace: int
     lane: Lane
     observed_at: int
-    result: str  # "policy-blocked-before-start" requires independent admission evidence.
+    result: str
+    bridge_control: Lane
+    request_path: str
 
 
 def _identifier(value, pattern):
@@ -196,6 +198,10 @@ def verify(plan: Plan, *, host, canaries, admission=None) -> None:
             or type(admission.observed_at) is not int
             or not plan.start <= admission.observed_at <= plan.end
             or admission.result != "policy-blocked-before-start"
+            or admission.request_path != "direct-docker-api"
+            or admission.bridge_control not in plan.lanes
+            or admission.bridge_control.actor != "docker"
+            or admission.bridge_control.path != "bridge"
         ):
             raise ValueError("missing or invalid host-mode admission refusal")
     elif admission is not None:

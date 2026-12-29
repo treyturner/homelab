@@ -7,11 +7,13 @@ import pytest
 
 from tools.routing_evidence import (
     Canary,
+    Drain,
     Event,
     Expected,
     History,
     Host,
     Registration,
+    Request,
     Revocation,
     Task,
     verify,
@@ -41,7 +43,17 @@ def scenario(case="success", job=41):
     t = Task(job + 100, r, 104, 145)
     plan = Expected(e, r, "d" * 64, case)
     server = History(
-        e, 99, 152, 0, (t,), case, r, True, (r.number,), 130 if case == "cancelled" else None
+        e,
+        99,
+        152,
+        0,
+        (t,),
+        case,
+        r,
+        e.label,
+        True,
+        (r.number,),
+        130 if case == "cancelled" else None,
     )
     host = Host(e, t, plan.boot, 134, e.checkout)
     return plan, server, host
@@ -134,6 +146,7 @@ def test_bounded_nonassignment(case, owner, repo):
     verify(p, s, None)
     for bad in [
         replace(s, tasks=(h.task,)),
+        replace(s, advertised="fixture-typo"),
         replace(s, polling=not s.polling),
         replace(s, eligible=(999,)),
         replace(s, cancelled_at=129),
@@ -160,10 +173,16 @@ def test_org_and_canary_denials():
     r = replace(p.registration, repo=None)
     t = replace(h.task, registration=r)
     p, s, h = replace(p, registration=r), replace(s, tasks=(t,), candidate=r), replace(h, task=t)
+    approved = {
+        surface: Request(f"{i:064x}", "synthetic-update", i, 10 + i)
+        for i, surface in enumerate(("git", "package", "registry", "release"), 1)
+    }
     rows = [
         Canary(
             p.event,
             surface,
+            approved[surface],
+            approved[surface],
             8,
             8,
             200,
@@ -176,8 +195,11 @@ def test_org_and_canary_denials():
         )
         for surface in ("git", "package", "registry", "release")
     ]
-    verify_denials(p, s, h, 8, rows)
+    verify_denials(p, s, h, 8, approved, rows)
     for change in [
+        dict(observed_request=replace(approved["git"], operation="other")),
+        dict(audit_request=replace(approved["git"], write_id=92)),
+        dict(audit_request=approved["registry"], observed_request=approved["registry"]),
         dict(read_as=9),
         dict(write_as=6),
         dict(write_status=404),
@@ -190,9 +212,9 @@ def test_org_and_canary_denials():
         dict(observed=148),
     ]:
         with pytest.raises(ValueError):
-            verify_denials(p, s, h, 8, [replace(rows[0], **change), *rows[1:]])
+            verify_denials(p, s, h, 8, approved, [replace(rows[0], **change), *rows[1:]])
     with pytest.raises(ValueError):
-        verify_denials(p, s, h, 8, rows[1:])
+        verify_denials(p, s, h, 8, approved, rows[1:])
 
 
 def test_rotation_requires_actual_rejection_and_new_boot():
@@ -220,10 +242,18 @@ def test_rotation_requires_actual_rejection_and_new_boot():
 
     second = follow(42, 200, first[0].boot)
     final = follow(43, 400, "f" * 64)
-    result = Revocation(second[0].event, old, new, 250, 260, 450, "revoked", "authenticated", 0, 0)
+    drain = Drain(second[0].event, first[0].boot, old, 155, 161, 168, 250, 179, 0, 0, 0)
+    result = Revocation(
+        drain, second[0].event, old, new, 250, 260, 450, "revoked", "authenticated", 0, 0
+    )
     verify_rotation(first, second, final, result)
     for bad in [
         dict(gaps=1),
+        dict(drain=replace(drain, remaining_jobs=1)),
+        dict(drain=replace(drain, resumed_polls=1)),
+        dict(drain=replace(drain, held_until=249)),
+        dict(drain=replace(drain, incumbent=new)),
+        dict(drain=replace(drain, replacement_started=160)),
         dict(revoked_at=225),
         dict(successful_old_polls=1),
         dict(auth_result="unreachable"),

@@ -51,9 +51,16 @@ def test_complete_dual_stack_matrix(blocked):
             review.lanes[-1],
             10,
             "policy-blocked-before-start",
+            review.lanes[-2],
+            "direct-docker-api",
         )
     net.verify(review, **evidence)
     if blocked:
+        for bad in [dict(request_path="workflow"), dict(bridge_control=review.lanes[0])]:
+            with pytest.raises(ValueError, match="admission refusal"):
+                net.verify(
+                    review, **(evidence | {"admission": replace(evidence["admission"], **bad)})
+                )
         evidence["admission"] = replace(evidence["admission"], result="unavailable")
         with pytest.raises(ValueError, match="admission refusal"):
             net.verify(review, **evidence)
