@@ -3,7 +3,8 @@
 This repository starts with a reproducible check suite for infrastructure changes.
 Its first deployment target is a single Ubuntu VM running Forgejo jobs with
 rootless Docker. The current tree verifies a synthetic example and candidate
-package metadata. The [staged role](ansible/README.md) checks a dedicated guest without registration.
+package metadata. The [runner role](ansible/README.md) can bootstrap per-user engines on a
+dedicated guest without registering runners.
 
 ## Run the checks
 

@@ -1,5 +1,5 @@
 #!/usr/bin/python
-"""Check staged identities and package contract. Never mutate the target."""
+"""Check staged identities or bootstrap an explicitly selected guest."""
 
 from ansible.module_utils.basic import AnsibleModule
 
@@ -7,22 +7,72 @@ from ansible.module_utils.basic import AnsibleModule
 def main():
     module = AnsibleModule(
         argument_spec={
+            "operation": {
+                "type": "str",
+                "choices": ["inspect", "qualify", "bootstrap"],
+                "default": "inspect",
+            },
+            "checkpoint": {
+                "type": "str",
+                "choices": ["none", "preconfigure", "identities", "engine"],
+                "default": "none",
+            },
             "pools": {"type": "list", "elements": "dict", "required": True, "no_log": True},
             "machine_sha256": {"type": "str", "required": True, "no_log": True},
             "manifest": {"type": "str", "required": True},
         },
         supports_check_mode=True,
     )
+    from ansible.module_utils.runner_bootstrap import apply
+    from ansible.module_utils.runner_contract import require
+    from ansible.module_utils.runner_packages import apparmor, transaction
     from ansible.module_utils.runner_state import inspect_host
 
+    def run(argv):
+        rc, out, _ = module.run_command(
+            argv,
+            expand_user_and_vars=False,
+            cwd="/",
+            environ_update={
+                "LC_ALL": "C",
+                "DEBIAN_FRONTEND": "noninteractive",
+                "NEEDRESTART_MODE": "l",
+            },
+        )
+        tool = argv[0]
+        if tool == "runuser":
+            tool = argv[12] if len(argv) > 12 else "user command"
+        if tool == "apt-get":
+            tool += " " + (
+                "update"
+                if "update" in argv
+                else "simulate"
+                if "-s" in argv
+                else "stage"
+                if "--download-only" in argv
+                else "install"
+            )
+        require(rc == 0, f"{tool} failed ({rc})")
+        return out
+
+    changed = False
+    applying = False
     try:
-        _, managed, _ = inspect_host(module)
+        docker, managed, installed = inspect_host(module)
+        if not module.check_mode and module.params["operation"] == "qualify":
+            apparmor(run)
+            with transaction(run, docker, installed):
+                pass
+        if not module.check_mode and module.params["operation"] == "bootstrap":
+            applying = True
+            changed = apply(module, run)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         module.fail_json(
-            msg="Preflight rejected: "
-            + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+            changed=applying,
+            msg="Runner guest check failed: "
+            + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__),
         )
-    module.exit_json(changed=False, managed=managed)
+    module.exit_json(changed=changed, managed=managed or changed)
 
 
 if __name__ == "__main__":
