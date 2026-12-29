@@ -28,10 +28,11 @@ def test_stale_lock(tmp_path):
     assert "needs to be updated" in stale.stderr
 
 
-def test_invalid_fixture(tmp_path):
+@pytest.mark.parametrize("replacement", ["- alpha", "- unexpected", ""])
+def test_invalid_fixture(tmp_path, replacement):
     source = Path("examples/inventory/synthetic.yml").read_text()
     inventory = tmp_path / "inventory.yml"
-    inventory.write_text(source.replace("- beta", "- alpha"))
+    inventory.write_text(source.replace("- beta", replacement).rstrip() + "\n")
     result = run(
         "ansible-playbook",
         "--check",
