@@ -184,6 +184,9 @@ class Observation:
 
 @dataclass(frozen=True)
 class Readiness:
+    candidate: Candidate
+    challenge: str
+    captured: int
     verified_binary: bool
     identity_matches: bool
     manager_ready: bool
@@ -281,8 +284,16 @@ def _decide(desired, target, health, observed, *, now, challenge, previous=None,
         return drain(observed)
     require(
         type(health) is Readiness
+        and health.candidate == target
+        and health.challenge == challenge
+        and type(health.captured) is int
+        and 0 <= now - health.captured <= 15
         and health.socket == f"unix:///run/user/{target.uid}/docker.sock"
-        and all(v is True for k, v in vars(health).items() if k != "socket"),
+        and all(
+            v is True
+            for k, v in vars(health).items()
+            if k not in ("socket", "candidate", "challenge", "captured")
+        ),
         "readiness failed",
     )
     if previous is not None:
@@ -309,11 +320,12 @@ def _decide(desired, target, health, observed, *, now, challenge, previous=None,
         if previous.state != "offline":
             require(observed.state == "offline" and not previous.rejected, "overlapping polling")
             return drain(previous)
-        if not previous.rejected:
-            require(
-                previous.paused and type(previous.jobs) is int and previous.jobs == 0,
-                "previous work unknown",
-            )
+        require(
+            (previous.paused or previous.rejected)
+            and type(previous.jobs) is int
+            and previous.jobs == 0,
+            "previous work unknown",
+        )
     if observed.state == "offline":
         require(
             not observed.paused and type(observed.jobs) is int and observed.jobs == 0,
@@ -321,7 +333,8 @@ def _decide(desired, target, health, observed, *, now, challenge, previous=None,
         )
         return "start"
     require(not observed.paused, "admission paused")
-    if previous is not None and not previous.rejected:
+    if previous is not None:
         require(observed.assignment == challenge, "replacement assignment unproved")
-        return "revoke-previous"
+        if not previous.rejected:
+            return "revoke-previous"
     return "healthy"

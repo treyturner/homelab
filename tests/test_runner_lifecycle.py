@@ -46,7 +46,21 @@ def candidates(generation=1):
 A = candidates()["alpha"]
 B = candidates()["beta"]
 NEW = candidates(2)["alpha"]
-OK = Readiness(True, True, True, True, f"unix:///run/user/{A.uid}/docker.sock", True, True)
+
+
+def health(r):
+    return Readiness(
+        r.approved,
+        r.challenge,
+        100,
+        True,
+        True,
+        True,
+        True,
+        f"unix:///run/user/{A.uid}/docker.sock",
+        True,
+        True,
+    )
 
 
 def envelope(root, candidate):
@@ -178,9 +192,11 @@ def row(review, target=A, state="offline", **changes):
 
 
 def test_recovery():
-    for field in vars(OK):
-        bad = replace(OK, **{field: "unix:///var/run/docker.sock" if field == "socket" else False})
+    for field in vars(health(Review(A, []))):
         review = Review(A, [])
+        bad = replace(
+            health(review), **{field: "unix:///var/run/docker.sock" if field == "socket" else False}
+        )
         with pytest.raises(ValueError, match="readiness"):
             review.decide("active", A, bad, row(review), now=100)
     for desired, state, expected in [
@@ -191,9 +207,9 @@ def test_recovery():
     ]:
         review = Review(A, [])
         snapshot = row(review, state=state)
-        assert review.decide(desired, A, OK, snapshot, now=100) == expected
+        assert review.decide(desired, A, health(review), snapshot, now=100) == expected
         with pytest.raises(ValueError):
-            review.decide(desired, A, OK, snapshot, now=100)
+            review.decide(desired, A, health(review), snapshot, now=100)
 
 
 @pytest.mark.parametrize(
@@ -211,7 +227,7 @@ def test_recovery():
 def test_stale_and_wrong_evidence(bad):
     review = Review(A, [])
     with pytest.raises(ValueError):
-        review.decide("active", A, OK, row(review, **bad), now=100)
+        review.decide("active", A, health(review), row(review, **bad), now=100)
 
 
 def test_drain():
@@ -246,7 +262,8 @@ def test_rotation():
         prior = row(r, A, old, paused=True, rejected=rejected)
         current = row(r, NEW, new, assignment=r.challenge if new == "idle" else None)
         assert (
-            r.decide("active", NEW, OK, current, now=100, deadline=140, previous=prior) == expected
+            r.decide("active", NEW, health(r), current, now=100, deadline=140, previous=prior)
+            == expected
         )
     for old, paused, state in [
         (B, True, "offline"),
@@ -260,7 +277,7 @@ def test_rotation():
             r.decide(
                 "active",
                 NEW,
-                OK,
+                health(r),
                 row(r, NEW, "idle"),
                 now=100,
                 deadline=120,
@@ -271,7 +288,7 @@ def test_rotation():
 def test_missing_incumbent():
     r = Review(NEW, [], incumbent=A)
     with pytest.raises(ValueError, match="incumbent"):
-        r.decide("active", NEW, OK, row(r, NEW), now=100)
+        r.decide("active", NEW, health(r), row(r, NEW), now=100)
 
 
 def test_revocation():
@@ -280,4 +297,50 @@ def test_revocation():
         assert r.decide("revoked", A, None, row(r, rejected=rejected), now=100) == expected
     for r in [Review(A, [A.registration.uuid]), Review(NEW, [])]:
         with pytest.raises(ValueError):
-            r.decide("active", A, OK, row(r), now=100)
+            r.decide("active", A, health(r), row(r), now=100)
+
+
+@pytest.mark.parametrize("jobs", [None, 1, False])
+def test_revocation_cannot_prove_cleanup(jobs):
+    r = Review(NEW, [], incumbent=A)
+    with pytest.raises(ValueError, match="previous work"):
+        r.decide(
+            "active",
+            NEW,
+            health(r),
+            row(r, NEW),
+            now=100,
+            deadline=130,
+            previous=row(r, A, rejected=True, jobs=jobs),
+        )
+
+
+@pytest.mark.parametrize(
+    "drift", [{"candidate": A}, {"challenge": "old"}, {"captured": 84}, {"captured": 101}]
+)
+def test_previous_readiness_cannot_start_replacement(drift):
+    r = Review(NEW, [], incumbent=A)
+    with pytest.raises(ValueError, match="readiness"):
+        r.decide(
+            "active",
+            NEW,
+            replace(health(r), **drift),
+            row(r, NEW),
+            now=100,
+            deadline=130,
+            previous=row(r, A, paused=True),
+        )
+
+
+def test_rejection_cannot_prove_assignment():
+    r = Review(NEW, [], incumbent=A)
+    with pytest.raises(ValueError, match="replacement assignment"):
+        r.decide(
+            "active",
+            NEW,
+            health(r),
+            row(r, NEW, "idle"),
+            now=100,
+            deadline=130,
+            previous=row(r, A, rejected=True),
+        )
