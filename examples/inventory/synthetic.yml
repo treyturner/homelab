@@ -7,4 +7,4 @@ all:
           ansible_connection: local
           fixture_organizations:
             - alpha
-            - beta
+            - alpha
