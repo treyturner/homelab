@@ -133,7 +133,7 @@ def check_budget(pool):
     }.items():
         require(int((base / key).read_text()) == value, "slice " + key)
     limits = (base / "io.max").read_text()
-    require("wbps=33554432" in limits and "rbps=67108864" in limits, "I/O ceiling")
+    require("wbps=32000000" in limits and "rbps=64000000" in limits, "I/O ceiling")
     parent = base / f"user@{pool['uid']}.service"
     require(
         {"cpu", "memory", "pids", "io"} <= set((parent / "cgroup.controllers").read_text().split()),
