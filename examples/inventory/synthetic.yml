@@ -1,0 +1,10 @@
+---
+all:
+  children:
+    fixtures:
+      hosts:
+        runner.example.invalid:
+          ansible_connection: local
+          fixture_organizations:
+            - alpha
+            - beta

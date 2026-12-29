@@ -1,0 +1,51 @@
+# Reviewed download candidates, not a deployed inventory or a compatibility claim.
+# Verify fresh signatures and hashes before promoting any candidate.
+[ubuntu]
+architecture = "amd64"
+suite = "resolute"
+image = "ubuntu-26.04.1-live-server-amd64.iso"
+signer = "843938DF228D22F7B3742BC0D94AA3F0EFE21092"
+sha256 = "cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927"
+
+[runner]
+version = "13.3.0"
+asset = "forgejo-runner-13.3.0-linux-amd64"
+primary = "EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
+signer = "3BF4E813F84812411DA01E5BC4186DF66F4B6750"
+sha256 = "29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de"
+
+[docker]
+uri = "https://download.docker.com/linux/ubuntu"
+component = "stable"
+signed_by = "/etc/apt/keyrings/docker.asc"
+primary = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+signer = "D3306A018370199E527AE7997EA0A9C3F273FCD8"
+# Historical verification chain. A live repository republishes these indexes.
+index_date = "2026-12-24T03:37:38Z"
+inrelease_sha256 = "6688a918c9dd916454fef8b0df07994f609971d26bf1c838ec89b51153b26e04"
+packages_gz_sha256 = "88b047ddcc2b00a8fb4aa6adcc9bc25b368ba5fbdcf14e55d01e2bef5a3a7f3c"
+
+[docker.packages.docker-ce]
+version = "5:29.10.2-1~ubuntu.26.04~resolute"
+sha256 = "82328d5c5afa300948b5618985289ff1e4eb75649b5450f96c24cb5c1918961b"
+
+[docker.packages.docker-ce-cli]
+version = "5:29.10.2-1~ubuntu.26.04~resolute"
+sha256 = "f36f02441bb0e0f32e96a8cc7fb342ad079911242c7cd2d59d1aa7e3990a6d05"
+
+[docker.packages.docker-ce-rootless-extras]
+version = "5:29.10.2-1~ubuntu.26.04~resolute"
+sha256 = "ccfbb19ff5e8f46df8cbdcd71318e6a2732559fb7e7ffcd56599b853d4a2774c"
+
+[docker.packages."containerd.io"]
+version = "2.4.3-1~ubuntu.26.04~resolute"
+sha256 = "55be999058a5fa8b5864d46bdc3c8be91fc38aaa76daac97733b2cc85cb0bb4b"
+
+[docker.packages.docker-buildx-plugin]
+version = "0.39.1-1~ubuntu.26.04~resolute"
+sha256 = "969bbbb85df032d7a3f79153e009fb42ad1e659fafcc2d15a8f73420bbde78a4"
+
+[docker.packages.docker-compose-plugin]
+version = "5.8.1-1~ubuntu.26.04~resolute"
+sha256 = "c15670304afafe04c69459d8f1be629fbc398607d53fe8db4938af663ebf3210"
+optional = true

@@ -1,0 +1,15 @@
+.venv/
+.cache/
+.tools/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ansible/
+*.retry
+.env*
+*.pem
+*.key
+*.kubeconfig
+private/
+inventories/
+*.log

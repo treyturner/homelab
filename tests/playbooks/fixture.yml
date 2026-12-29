@@ -1,0 +1,12 @@
+---
+- name: Validate a synthetic inventory without contacting a guest
+  hosts: fixtures
+  gather_facts: false
+  tasks:
+    - name: Require the reserved example name and distinct synthetic organizations
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname == 'runner.example.invalid'
+          - ansible_connection == 'local'
+          - fixture_organizations | sort == ['alpha', 'beta']
+        quiet: true
