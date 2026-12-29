@@ -33,12 +33,16 @@ from ansible.module_utils.runner_state import (
     inspect_host,
 )
 
+NETFILTER = Path("/etc/modules-load.d/homelab-runner.conf")
 DONE = STATE / "complete"
 PACKAGED = STATE / "packages"
 
 
 def prerequisites(run, docker, managed, pools, complete):
     apparmor(run)
+    run(["modprobe", "--show-depends", "nf_tables"])
+    if os.path.lexists(NETFILTER):
+        require(managed and approved(NETFILTER, b"nf_tables\n"), "unmanaged kernel module rule")
     validate_policy(managed)
     inspect_units(pools, managed, complete)
     space = os.statvfs("/var/lib")
@@ -49,7 +53,13 @@ def prerequisites(run, docker, managed, pools, complete):
     require(run(["findmnt", "-no", "FSTYPE", "-T", "/var/lib"]).strip() == "ext4", "storage type")
     if os.path.lexists(PINS):
         require(managed and approved(PINS, preferences(docker).encode()), "existing preferences")
-    for path in (KEY.parent, SOURCE.parent, PINS.parent, Path("/etc/systemd/system")):
+    for path in (
+        NETFILTER.parent,
+        KEY.parent,
+        SOURCE.parent,
+        PINS.parent,
+        Path("/etc/systemd/system"),
+    ):
         require(
             path.resolve() == path and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022,
             "unsafe system directory",
@@ -103,6 +113,12 @@ def converge(module, run):
     if not PACKAGED.exists():
         install_file(PACKAGED, b"installed")
     changed = not complete
+    if not NETFILTER.exists():
+        install_file(NETFILTER, b"nf_tables\n")
+        changed = True
+    if not Path("/sys/module/nf_tables").exists():
+        run(["modprobe", "nf_tables"])
+        changed = True
     if not complete:
         for pool in pools:
             create_user(run, pool)
