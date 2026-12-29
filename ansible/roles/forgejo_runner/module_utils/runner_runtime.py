@@ -17,6 +17,43 @@ SYSTEM = Path("/etc/systemd/system")
 SETUP = "/usr/bin/dockerd-rootless-setuptool.sh"
 
 
+# Docker CE 29.10.2 setup tool output with the fixed PATH below and no daemon flags.
+UNIT_SHA256 = "e0e7cc9da660df57b476a9e45db6756b739a1a2d381b92766bbf56eeeef6b93a"
+
+
+def verify_processes(pool):
+    uid = pool["uid"]
+    path = f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/docker.service"
+    base = Path("/sys/fs/cgroup" + path)
+    require(
+        {"cpu", "memory", "io", "pids"} <= set((base / "cgroup.controllers").read_text().split()),
+        "daemon delegation",
+    )
+    needed = {"rootlesskit", "dockerd", "containerd", "slirp4netns"}
+    for pid in (base / "cgroup.procs").read_text().split():
+        proc = Path("/proc") / pid
+        try:
+            name = (proc / "comm").read_text().strip()
+            if name not in needed:
+                continue
+            require(
+                proc.stat().st_uid == uid and (proc / "cgroup").read_text().strip() == "0::" + path,
+                "engine ownership or placement",
+            )
+            if name == "dockerd":
+                for kind in ("uid", "gid"):
+                    verify_map((proc / f"{kind}_map").read_text(), pool)
+            needed.remove(name)
+        except FileNotFoundError, ProcessLookupError:
+            continue
+    require(not needed, "missing engine process")
+
+
+def verify_map(text, pool):
+    expected = [0, pool["uid"], 1, 1, pool["subid_start"], SIZE]
+    require([int(x) for x in text.split()] == expected, "unexpected live namespace map")
+
+
 def limits(pool):
     uid = pool["uid"]
     memory = pool["memory_mib"]
@@ -184,6 +221,7 @@ def engine(run, pool, complete):
     unit = home + "/.config/systemd/user/docker.service"
     flag = STATE / f"engine-{uid}"
     if flag.exists():
+        require(approved(flag, UNIT_SHA256.encode()), "unapproved unit digest")
         require(
             user("realpath", "-e", unit) == unit
             and approved(flag, user("timeout", "5", "sha256sum", unit).split()[0].encode()),
@@ -240,6 +278,7 @@ def engine(run, pool, complete):
         "unexpected engine unit",
     )
     digest = user("sha256sum", unit).split()[0].encode()
+    require(digest == UNIT_SHA256.encode(), "generated unit mismatch")
     if flag.exists():
         require(approved(flag, digest), "engine unit drift")
     else:
@@ -249,6 +288,12 @@ def engine(run, pool, complete):
         service("start", "docker.service")
         changed = True
     wait_for(socket)
+    require(
+        not socket.lstat().st_mode & 0o007
+        and pool["subid_start"] <= socket.lstat().st_gid < pool["subid_start"] + SIZE,
+        "socket permissions",
+    )
+    verify_processes(pool)
     require(
         user("docker", "context", "show") == "rootless"
         and user(

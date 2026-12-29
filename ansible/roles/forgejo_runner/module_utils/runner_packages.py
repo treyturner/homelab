@@ -144,6 +144,7 @@ def apparmor(run):
 
 
 def verify_packages(run, docker, installed):
+    require(not run(["dpkg", "--verify", *versions(docker)]).strip(), "engine file drift")
     require(set(REQUIRED) <= installed.keys(), "missing prerequisites")
     require(
         approved(SOURCE, REPOSITORY.encode())

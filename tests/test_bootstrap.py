@@ -91,6 +91,13 @@ def test_reject_policy_link(policy):
         packages.validate_policy(True)
 
 
+def test_live_maps():
+    runtime.verify_map("  0 2200 1\n1 300000 65536\n", POOLS[0])
+    for invalid in ("0 2201 1 1 300000 65536", "0 2200 1", "0 2200 1 1 300001 65536"):
+        with pytest.raises(ValueError):
+            runtime.verify_map(invalid, POOLS[0])
+
+
 def test_budget_rendering():
     for pool in POOLS:
         paths = runtime.limits(pool)
