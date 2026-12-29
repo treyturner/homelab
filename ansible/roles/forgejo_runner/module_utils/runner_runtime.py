@@ -181,6 +181,26 @@ def engine(run, pool, complete):
             time.sleep(0.5)
         raise ValueError("user socket deadline")
 
+    unit = home + "/.config/systemd/user/docker.service"
+    flag = STATE / f"engine-{uid}"
+    if flag.exists():
+        require(
+            user("realpath", "-e", unit) == unit
+            and approved(flag, user("timeout", "5", "sha256sum", unit).split()[0].encode()),
+            "unexpected user unit before startup",
+        )
+    else:
+        require(not complete, "missing engine record")
+        for item in (home + "/.config/systemd", home + "/.local/share/systemd", home + "/.docker"):
+            user("test", "!", "-e", item)
+            user("test", "!", "-L", item)
+    for item in (
+        unit + ".d",
+        home + "/.config/systemd/user/service.d",
+        home + "/.local/share/systemd/user/docker.service",
+    ):
+        user("test", "!", "-e", item)
+        user("test", "!", "-L", item)
     changed = False
     if not (Path("/var/lib/systemd/linger") / name).exists():
         run(["loginctl", "enable-linger", name])
@@ -190,10 +210,7 @@ def engine(run, pool, complete):
         changed = True
     wait_for(bus)
     check_budget(pool)
-    unit = home + "/.config/systemd/user/docker.service"
-    flag = STATE / f"engine-{uid}"
     if not flag.exists():
-        require(not complete, "missing engine record")
         run(
             [
                 "timeout",

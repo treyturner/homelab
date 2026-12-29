@@ -56,6 +56,7 @@ def main():
         return out
 
     changed = False
+    applying = False
     try:
         docker, managed, installed = inspect_host(module)
         if not module.check_mode and module.params["operation"] == "qualify":
@@ -63,11 +64,13 @@ def main():
             with transaction(run, docker, installed):
                 pass
         if not module.check_mode and module.params["operation"] == "bootstrap":
+            applying = True
             changed = apply(module, run)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         module.fail_json(
+            changed=applying,
             msg="Runner guest check failed: "
-            + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+            + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__),
         )
     module.exit_json(changed=changed, managed=managed or changed)
 
