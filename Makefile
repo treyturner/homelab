@@ -46,3 +46,9 @@ prepublish:
 		test "$$head" = "$$(git rev-parse HEAD)"; \
 		status=$$(git status --porcelain --untracked-files=all); \
 		test -z "$$status"
+
+.PHONY: rehearse
+rehearse: setup
+	test -n "$${QUALIFY_RUNNER:-}"
+	scratch=$$(mktemp -d); trap 'rm -r -- "$$scratch"' EXIT; \
+		python -m pytest -q --basetemp="$$scratch/tests" tests/test_runner_*.py
