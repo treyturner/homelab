@@ -65,7 +65,11 @@ class Manager:
             }
             return "\n".join(f"{k}={v}" for k, v in (fields | self.override).items())
         if action.startswith("list-"):
-            return self.existing if self.existing == UNIT else ""
+            assert command[7:] == ["--all", "--no-legend", "--plain", "--type=service"]
+            if self.failed == action:
+                return ""
+            rows = "docker.service  enabled  enabled"
+            return rows + ("\n" + UNIT + "  disabled  enabled" if self.existing == UNIT else "")
         assert action in MUTATIONS
         if action == self.failed:
             raise ValueError("synthetic failure")
@@ -118,6 +122,47 @@ def test_existing_state_refuses_before_activation(manager, existing):
 @pytest.mark.parametrize("override", ["LD_PRELOAD", "HTTPS_PROXY", "SSL_CERT_FILE", "PATH"])
 def test_unreviewed_manager_environment(manager, override):
     manager.environment += f"\n{override}=/unexpected"
+    with pytest.raises(ValueError, match="environment"):
+        runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
+@pytest.mark.parametrize("listing", ["list-unit-files", "list-units"])
+def test_incomplete_service_inventory_is_not_absence(manager, listing):
+    manager.failed = listing
+    with pytest.raises(ValueError, match="missing engine"):
+        runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
+def test_ubuntu_manager_defaults(manager):
+    manager.environment = """HOME=/var/lib/ci-alpha
+LANG=C.UTF-8
+LOGNAME=ci-alpha
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\
+/usr/games:/usr/local/games:/snap/bin:/snap/bin
+USER=ci-alpha
+XDG_RUNTIME_DIR=/run/user/2200
+XDG_DATA_DIRS=/usr/local/share/:/usr/share/:/var/lib/snapd/desktop
+DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/2200/bus
+GPG_AGENT_INFO=/run/user/2200/gnupg/S.gpg-agent:0:1
+SSH_AUTH_SOCK=/run/user/2200/openssh_agent"""
+    runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "SSH_AUTH_SOCK=/run/user/2201/openssh_agent",
+        "SSH_AUTH_SOCK=/run/user/2200/other",
+        "GPG_AGENT_INFO=/run/user/2201/gnupg/S.gpg-agent:0:1",
+        "GPG_AGENT_INFO=/run/user/2200/gnupg/S.gpg-agent:0:2",
+        "PATH=/usr/bin:/usr/games/custom",
+    ],
+)
+def test_unexpected_agent_or_path(manager, override):
+    manager.environment += "\n" + override
     with pytest.raises(ValueError, match="environment"):
         runtime.pilot_ready(manager.run, POOL, installed=False)
     assert not MUTATIONS.intersection(manager.commands)

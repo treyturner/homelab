@@ -378,6 +378,9 @@ def pilot_environment(run, pool):
         "SHELL": "/usr/sbin/nologin",
         "XDG_RUNTIME_DIR": runtime,
         "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
+        # Ubuntu socket units export these to the manager. The runner strips both.
+        "GPG_AGENT_INFO": f"{runtime}/gnupg/S.gpg-agent:0:1",
+        "SSH_AUTH_SOCK": f"{runtime}/openssh_agent",
     }
     system_paths = {
         "/usr/local/sbin",
@@ -386,6 +389,8 @@ def pilot_environment(run, pool):
         "/usr/bin",
         "/sbin",
         "/bin",
+        "/usr/games",
+        "/usr/local/games",
         "/snap/bin",
     }
     for line in pilotctl(run, pool, "show-environment").splitlines():
@@ -460,10 +465,12 @@ def pilot_ready(run, pool, installed):
         return
     unit = f"forgejo-runner-{pool['key']}.service"
     require(not os.path.lexists(USER_UNITS / unit), "existing pilot unit")
+    # An exact list-unit-files miss exits 1 on Ubuntu. Check successful inventories.
     for listing in ("list-unit-files", "list-units"):
+        rows = pilotctl(run, pool, listing, "--all", "--no-legend", "--plain", "--type=service")
+        names = {row.split()[0] for row in rows.splitlines() if row.strip()}
         require(
-            not pilotctl(run, pool, listing, "--all", "--no-legend", "--plain", unit),
-            "existing pilot unit",
+            "docker.service" in names and unit not in names, "missing engine or existing pilot unit"
         )
     socket = f"unix:///run/user/{pool['uid']}/docker.sock"
     docker = ("timeout", "--kill-after=2s", "20s", "docker", "--host", socket)

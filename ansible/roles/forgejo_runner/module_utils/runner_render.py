@@ -91,7 +91,9 @@ StartLimitBurst=3
 [Service]
 Type=exec
 WorkingDirectory={home}
+Environment=PATH=/usr/bin:/bin
 Environment=DOCKER_HOST={docker_host}
+UnsetEnvironment=GPG_AGENT_INFO SSH_AUTH_SOCK
 UnsetEnvironment=DOCKER_CONTEXT DOCKER_API_VERSION DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 LoadCredential=token:{directory}/token
 ExecStartPre=/usr/bin/test -S {socket}
