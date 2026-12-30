@@ -95,9 +95,7 @@ def guest(tmp_path, monkeypatch):
     monkeypatch.setattr(
         pilot, "pilot_ready", lambda _, p, active: events.append((p["uid"], active))
     )
-    monkeypatch.setattr(
-        pilot, "start_pilot", lambda _, p, fresh: events.append(("start", p["uid"]))
-    )
+    monkeypatch.setattr(pilot, "start_pilot", lambda _, p: events.append(("start", p["uid"])))
     payload = tmp_path / "payload"
     payload.write_bytes(b"fixture")
     digest = hashlib.sha256(payload.read_bytes()).hexdigest()

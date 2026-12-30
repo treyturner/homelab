@@ -367,6 +367,41 @@ def pilotctl(run, pool, *args):
     )
 
 
+def pilot_environment(run, pool):
+    """Refuse unreviewed manager overrides before the service can load its token."""
+    name, home = identity(pool)
+    runtime = f"/run/user/{pool['uid']}"
+    expected = {
+        "HOME": home,
+        "USER": name,
+        "LOGNAME": name,
+        "SHELL": "/usr/sbin/nologin",
+        "XDG_RUNTIME_DIR": runtime,
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
+    }
+    system_paths = {
+        "/usr/local/sbin",
+        "/usr/local/bin",
+        "/usr/sbin",
+        "/usr/bin",
+        "/sbin",
+        "/bin",
+        "/snap/bin",
+    }
+    for line in pilotctl(run, pool, "show-environment").splitlines():
+        key, sep, value = line.partition("=")
+        require(
+            sep
+            and (
+                (key in expected and value == expected[key])
+                or (key == "PATH" and set(value.split(":")) <= system_paths)
+                or key in {"LANG", "LANGUAGE", "XDG_DATA_DIRS"}
+                or key.startswith("LC_")
+            ),
+            "unexpected pilot manager environment",
+        )
+
+
 def pilot_unit(run, pool, *, active, enabled=True):
     key = pool["key"]
     unit = f"forgejo-runner-{key}.service"
@@ -415,6 +450,7 @@ def pilot_unit(run, pool, *, active, enabled=True):
 def pilot_ready(run, pool, installed):
     """Check the existing engine and runner state without installing or repairing anything."""
     engine(run, pool, complete=True, readonly=True)
+    pilot_environment(run, pool)
     _, home = identity(pool)
     for name in (".runner", ".env", ".config/forgejo-runner"):
         for check in ("-e", "-L"):
@@ -440,17 +476,15 @@ def pilot_ready(run, pool, installed):
     )
 
 
-def start_pilot(run, pool, fresh):
-    """Start the just-installed unit once. Refuse a missing or stopped established service."""
-    if not fresh:
-        pilot_unit(run, pool, active=True)
-        return
+def start_pilot(run, pool):
+    """Verify a fresh process before enabling persistence. Never used on repeat."""
     pilotctl(run, pool, "daemon-reload")
+    pilot_environment(run, pool)
     unit = pilot_unit(run, pool, active=False, enabled=False)
     try:
-        pilotctl(run, pool, "enable", unit)
-        pilot_unit(run, pool, active=False)
         pilotctl(run, pool, "start", unit)
+        pilot_unit(run, pool, active=True, enabled=False)
+        pilotctl(run, pool, "enable", unit)
         pilot_unit(run, pool, active=True)
     except OSError, ValueError:
         failed = False

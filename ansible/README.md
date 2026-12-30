@@ -154,11 +154,14 @@ export ANSIBLE_MODULE_UTILS="$PWD/ansible/roles/forgejo_runner/module_utils"
 .venv/bin/ansible-playbook -i "$INVENTORY" ansible/runner.yml -e forgejo_runner_action=activate
 ```
 
-The first pass checks target, bootstrap state and selected engine before
-credential lookup. Only the authenticated binary is staged for file transfer.
+The first pass checks target, bootstrap state, selected engine and user
+manager environment before credential lookup. Review any unexpected variable
+privately. Proxy, trust-store and loader overrides are unsupported.
+Only the authenticated binary is staged for file transfer.
 The second module receives the token via pipelined stdin and rechecks the
 guest under the bootstrap lock. Root owns the pinned executable, user unit,
 configuration and token. The exclusive group can read the two private files.
+The first start verifies the process before enabling it at boot.
 The runner UID is trusted with its token and its own user manager. The
 ordinary job profile omits daemon access. Confirm that on real containers.
 

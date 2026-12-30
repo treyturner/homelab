@@ -179,5 +179,5 @@ def activate(module, run):
         require(re.fullmatch(r"[A-Za-z0-9._~-]{32,512}", token), "invalid credential")
         installation(candidate, params, create=True)
         installation(candidate, params)
-        start_pilot(run, pool, fresh=True)
+        start_pilot(run, pool)
         return True

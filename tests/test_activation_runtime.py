@@ -23,6 +23,7 @@ class Manager:
         self.failed = ""
         self.override = {}
         self.existing = ""
+        self.environment = "HOME=/var/lib/ci-alpha\nPATH=/usr/bin:/bin"
         self.usage = "Images=0\nContainers=0\nLocal Volumes=0\nBuild Cache=0"
 
     def run(self, args):
@@ -48,6 +49,8 @@ class Manager:
         ]
         action = command[6]
         self.commands.append(action)
+        if action == "show-environment":
+            return self.environment
         if action == "show":
             expected = f"{runtime.RUNNER} --config {runtime.CONFIG_ROOT}/alpha/config.json daemon"
             fields = {
@@ -93,21 +96,29 @@ def manager(monkeypatch, tmp_path):
 def test_first_start_and_read_only_repeat(manager):
     runtime.pilot_ready(manager.run, POOL, installed=False)
     assert not MUTATIONS.intersection(manager.commands)
-    runtime.start_pilot(manager.run, POOL, fresh=True)
+    runtime.start_pilot(manager.run, POOL)
     assert manager.active and manager.enabled
+    assert manager.commands[-4:] == ["start", "show", "enable", "show"]
     assert MUTATIONS.intersection(manager.commands) == {"daemon-reload", "enable", "start"}
 
     manager.commands.clear()
     manager.usage = "Images=1"  # The established pilot may have run jobs.
     runtime.pilot_ready(manager.run, POOL, installed=True)
-    runtime.start_pilot(manager.run, POOL, fresh=False)
-    assert manager.commands == ["show", "show"]
+    assert manager.commands == ["show-environment", "show"]
 
 
 @pytest.mark.parametrize("existing", [UNIT, "/var/lib/ci-alpha/.runner", "/var/lib/ci-alpha/.env"])
 def test_existing_state_refuses_before_activation(manager, existing):
     manager.existing = existing
     with pytest.raises(ValueError, match="existing"):
+        runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
+@pytest.mark.parametrize("override", ["LD_PRELOAD", "HTTPS_PROXY", "SSL_CERT_FILE", "PATH"])
+def test_unreviewed_manager_environment(manager, override):
+    manager.environment += f"\n{override}=/unexpected"
+    with pytest.raises(ValueError, match="environment"):
         runtime.pilot_ready(manager.run, POOL, installed=False)
     assert not MUTATIONS.intersection(manager.commands)
 
@@ -122,18 +133,18 @@ def test_fresh_requires_pristine_engine(manager):
 def test_unit_drift_refuses_before_enable(manager, field):
     manager.override[field] = "unexpected"
     with pytest.raises(ValueError, match="effective"):
-        runtime.start_pilot(manager.run, POOL, fresh=True)
+        runtime.start_pilot(manager.run, POOL)
     assert not {"enable", "start"}.intersection(manager.commands)
 
 
 def test_repeat_refuses_stopped_or_wrong_uid(manager):
     manager.enabled = True
     with pytest.raises(ValueError, match="not active"):
-        runtime.start_pilot(manager.run, POOL, fresh=False)
+        runtime.pilot_ready(manager.run, POOL, installed=True)
     manager.active = True
     (manager.root / "812/status").write_text("Uid:\t2201\t2201\t2201\t2201\n")
     with pytest.raises(ValueError, match="identity"):
-        runtime.start_pilot(manager.run, POOL, fresh=False)
+        runtime.pilot_ready(manager.run, POOL, installed=True)
     assert not MUTATIONS.intersection(manager.commands)
 
 
@@ -141,7 +152,7 @@ def test_repeat_refuses_stopped_or_wrong_uid(manager):
 def test_failed_fresh_activation_disables_and_stops(manager, operation):
     manager.failed = operation
     with pytest.raises(ValueError, match="synthetic failure"):
-        runtime.start_pilot(manager.run, POOL, fresh=True)
+        runtime.start_pilot(manager.run, POOL)
     assert manager.commands[-3:] == ["disable", "stop", "show"]
     assert not manager.active and not manager.enabled
 
