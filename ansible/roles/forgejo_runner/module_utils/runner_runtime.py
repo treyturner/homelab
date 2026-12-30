@@ -465,10 +465,12 @@ def pilot_ready(run, pool, installed):
         return
     unit = f"forgejo-runner-{pool['key']}.service"
     require(not os.path.lexists(USER_UNITS / unit), "existing pilot unit")
+    # An exact list-unit-files miss exits 1 on Ubuntu. Check successful inventories.
     for listing in ("list-unit-files", "list-units"):
+        rows = pilotctl(run, pool, listing, "--all", "--no-legend", "--plain", "--type=service")
+        names = {row.split()[0] for row in rows.splitlines() if row.strip()}
         require(
-            not pilotctl(run, pool, listing, "--all", "--no-legend", "--plain", unit),
-            "existing pilot unit",
+            "docker.service" in names and unit not in names, "missing engine or existing pilot unit"
         )
     socket = f"unix:///run/user/{pool['uid']}/docker.sock"
     docker = ("timeout", "--kill-after=2s", "20s", "docker", "--host", socket)

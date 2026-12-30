@@ -65,7 +65,11 @@ class Manager:
             }
             return "\n".join(f"{k}={v}" for k, v in (fields | self.override).items())
         if action.startswith("list-"):
-            return self.existing if self.existing == UNIT else ""
+            assert command[7:] == ["--all", "--no-legend", "--plain", "--type=service"]
+            if self.failed == action:
+                return ""
+            rows = "docker.service  enabled  enabled"
+            return rows + ("\n" + UNIT + "  disabled  enabled" if self.existing == UNIT else "")
         assert action in MUTATIONS
         if action == self.failed:
             raise ValueError("synthetic failure")
@@ -119,6 +123,14 @@ def test_existing_state_refuses_before_activation(manager, existing):
 def test_unreviewed_manager_environment(manager, override):
     manager.environment += f"\n{override}=/unexpected"
     with pytest.raises(ValueError, match="environment"):
+        runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
+@pytest.mark.parametrize("listing", ["list-unit-files", "list-units"])
+def test_incomplete_service_inventory_is_not_absence(manager, listing):
+    manager.failed = listing
+    with pytest.raises(ValueError, match="missing engine"):
         runtime.pilot_ready(manager.run, POOL, installed=False)
     assert not MUTATIONS.intersection(manager.commands)
 
