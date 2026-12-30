@@ -378,6 +378,9 @@ def pilot_environment(run, pool):
         "SHELL": "/usr/sbin/nologin",
         "XDG_RUNTIME_DIR": runtime,
         "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
+        # Ubuntu socket units export these to the manager. The runner strips both.
+        "GPG_AGENT_INFO": f"{runtime}/gnupg/S.gpg-agent:0:1",
+        "SSH_AUTH_SOCK": f"{runtime}/openssh_agent",
     }
     system_paths = {
         "/usr/local/sbin",
@@ -386,6 +389,8 @@ def pilot_environment(run, pool):
         "/usr/bin",
         "/sbin",
         "/bin",
+        "/usr/games",
+        "/usr/local/games",
         "/snap/bin",
     }
     for line in pilotctl(run, pool, "show-environment").splitlines():

@@ -123,6 +123,39 @@ def test_unreviewed_manager_environment(manager, override):
     assert not MUTATIONS.intersection(manager.commands)
 
 
+def test_ubuntu_manager_defaults(manager):
+    manager.environment = """HOME=/var/lib/ci-alpha
+LANG=C.UTF-8
+LOGNAME=ci-alpha
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\
+/usr/games:/usr/local/games:/snap/bin:/snap/bin
+USER=ci-alpha
+XDG_RUNTIME_DIR=/run/user/2200
+XDG_DATA_DIRS=/usr/local/share/:/usr/share/:/var/lib/snapd/desktop
+DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/2200/bus
+GPG_AGENT_INFO=/run/user/2200/gnupg/S.gpg-agent:0:1
+SSH_AUTH_SOCK=/run/user/2200/openssh_agent"""
+    runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "SSH_AUTH_SOCK=/run/user/2201/openssh_agent",
+        "SSH_AUTH_SOCK=/run/user/2200/other",
+        "GPG_AGENT_INFO=/run/user/2201/gnupg/S.gpg-agent:0:1",
+        "GPG_AGENT_INFO=/run/user/2200/gnupg/S.gpg-agent:0:2",
+        "PATH=/usr/bin:/usr/games/custom",
+    ],
+)
+def test_unexpected_agent_or_path(manager, override):
+    manager.environment += "\n" + override
+    with pytest.raises(ValueError, match="environment"):
+        runtime.pilot_ready(manager.run, POOL, installed=False)
+    assert not MUTATIONS.intersection(manager.commands)
+
+
 def test_fresh_requires_pristine_engine(manager):
     manager.usage = manager.usage.replace("Build Cache=0", "Build Cache=1")
     with pytest.raises(ValueError, match="workload state"):

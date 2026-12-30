@@ -57,6 +57,8 @@ def test_scoped_render(pool):
     assert "BindsTo=docker.service" in settings
     assert "WantedBy=default.target docker.service" in settings
     assert f"WorkingDirectory=/var/lib/ci-{key}" in settings
+    assert "Environment=PATH=/usr/bin:/bin" in settings
+    assert "UnsetEnvironment=GPG_AGENT_INFO SSH_AUTH_SOCK" in settings
     assert f"Environment=DOCKER_HOST={socket_url}" in settings
     assert f"LoadCredential=token:{directory}/token" in settings
     assert f"ExecStartPre=/usr/bin/test -S /run/user/{uid}/docker.sock" in settings

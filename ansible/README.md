@@ -157,6 +157,9 @@ export ANSIBLE_MODULE_UTILS="$PWD/ansible/roles/forgejo_runner/module_utils"
 The first pass checks target, bootstrap state, selected engine and user
 manager environment before credential lookup. Review any unexpected variable
 privately. Proxy, trust-store and loader overrides are unsupported.
+Ubuntu's user manager may include the distro games directories and its own
+SSH and GPG socket variables. The service pins PATH to /usr/bin:/bin and
+removes both variables. The UID still controls its own sockets.
 Only the authenticated binary is staged for file transfer.
 The second module receives the token via pipelined stdin and rechecks the
 guest under the bootstrap lock. Root owns the pinned executable, user unit,
