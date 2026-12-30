@@ -4,7 +4,8 @@ This repository starts with a reproducible check suite for infrastructure change
 Its first deployment target is a single Ubuntu VM running Forgejo jobs with
 rootless Docker. The current tree verifies a synthetic example and candidate
 package metadata. The [runner role](ansible/README.md) can bootstrap per-user engines on a
-dedicated guest without registering runners. The [lifecycle rehearsal](docs/runner-lifecycle.md)
+dedicated guest without registering runners. An explicit [activation](ansible/README.md#one-ordinary-runner)
+can start one preassigned ordinary repository runner. The [lifecycle rehearsal](docs/runner-lifecycle.md)
 checks offline staging and rotation decisions.
 
 ## Run the checks

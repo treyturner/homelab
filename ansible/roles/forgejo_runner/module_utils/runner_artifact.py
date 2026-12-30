@@ -10,8 +10,12 @@ import tomllib
 from contextlib import contextmanager
 from pathlib import Path
 
-import runner_contract
-from runner_contract import require
+if __package__:
+    from ansible.module_utils import runner_contract
+else:
+    import runner_contract
+
+require = runner_contract.require
 
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILES = {"runner": 64 * 2**20, "runner.gpg": 2**20, "sig.asc": 2**20}

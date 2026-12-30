@@ -10,10 +10,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ansible.module_utils.runner_contract import SIZE, check_ranges, identity, require
-from ansible.module_utils.runner_packages import approved, install_file
+from ansible.module_utils.runner_packages import approved, install_file, safe_file
+from ansible.module_utils.runner_render import CONFIG_ROOT, RUNNER
 from ansible.module_utils.runner_state import STATE
 
 SYSTEM = Path("/etc/systemd/system")
+USER_UNITS = Path("/etc/systemd/user")
+PROC = Path("/proc")
 SETUP = "/usr/bin/dockerd-rootless-setuptool.sh"
 
 
@@ -178,7 +181,30 @@ def check_budget(pool):
     )
 
 
-def engine(run, pool, complete):
+def pool_user(run, pool, *args):
+    name, home = identity(pool)
+    runtime = f"/run/user/{pool['uid']}"
+    return run(
+        [
+            "runuser",
+            "-u",
+            name,
+            "--",
+            "env",
+            "-i",
+            "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
+            f"HOME={home}",
+            f"USER={name}",
+            f"LOGNAME={name}",
+            f"XDG_RUNTIME_DIR={runtime}",
+            f"DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus",
+            *args,
+        ]
+    ).strip()
+
+
+def engine(run, pool, complete, *, readonly=False):
+    require(not readonly or complete, "read-only engine check requires an existing engine")
     name, home = identity(pool)
     uid = pool["uid"]
     runtime = Path(f"/run/user/{uid}")
@@ -187,23 +213,9 @@ def engine(run, pool, complete):
     manager = f"user@{uid}.service"
 
     def user(*args):
-        return run(
-            [
-                "runuser",
-                "-u",
-                name,
-                "--",
-                "env",
-                "-i",
-                "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
-                f"HOME={home}",
-                f"USER={name}",
-                f"LOGNAME={name}",
-                f"XDG_RUNTIME_DIR={runtime}",
-                f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}",
-                *args,
-            ]
-        ).strip()
+        if readonly:
+            args = ("timeout", "--kill-after=2s", "25s", *args)
+        return pool_user(run, pool, *args)
 
     def service(*args):
         return user("systemctl", "--user", *args)
@@ -212,6 +224,9 @@ def engine(run, pool, complete):
         return path.exists() and stat.S_ISSOCK(path.lstat().st_mode) and path.lstat().st_uid == uid
 
     def wait_for(path):
+        if readonly:
+            require(ready(path), "existing user socket unavailable")
+            return
         for _ in range(60):
             if ready(path):
                 return
@@ -247,14 +262,20 @@ def engine(run, pool, complete):
         user("test", "!", "-L", item)
     changed = False
     if not (Path("/var/lib/systemd/linger") / name).exists():
+        require(not readonly, "existing user lacks linger")
         run(["loginctl", "enable-linger", name])
         changed = True
-    if run(["systemctl", "show", manager, "-p", "ActiveState", "--value"]).strip() != "active":
+    manager_state = ["systemctl", "show", manager, "-p", "ActiveState", "--value"]
+    if readonly:
+        manager_state[:0] = ["timeout", "--kill-after=2s", "8s"]
+    if run(manager_state).strip() != "active":
+        require(not readonly, "existing user manager is inactive")
         run(["systemctl", "start", manager])
         changed = True
     wait_for(bus)
     check_budget(pool)
     if not flag.exists():
+        require(not readonly, "missing existing engine record")
         run(
             [
                 "timeout",
@@ -288,9 +309,11 @@ def engine(run, pool, complete):
     if flag.exists():
         require(approved(flag, digest), "engine unit drift")
     else:
+        require(not readonly, "missing existing engine record")
         install_file(flag, digest)
     require(service("is-enabled", "docker.service") == "enabled", "user service disabled")
     if service("show", "docker.service", "-p", "ActiveState", "--value") != "active":
+        require(not readonly, "existing engine is inactive")
         service("start", "docker.service")
         changed = True
     wait_for(socket)
@@ -328,3 +351,115 @@ def engine(run, pool, complete):
         "rootless API verification",
     )
     return changed
+
+
+def pilotctl(run, pool, *args):
+    return pool_user(
+        run,
+        pool,
+        "timeout",
+        "--kill-after=2s",
+        "30s",
+        "systemctl",
+        "--user",
+        "--no-ask-password",
+        *args,
+    )
+
+
+def pilot_unit(run, pool, *, active, enabled=True):
+    key = pool["key"]
+    unit = f"forgejo-runner-{key}.service"
+    path = USER_UNITS / unit
+    require(safe_file(path), "unsafe pilot unit")
+    fields = (
+        "FragmentPath,DropInPaths,LoadState,ActiveState,MainPID,NeedDaemonReload,ExecStart,"
+        "UnitFileState"
+    )
+    values = dict(
+        line.split("=", 1)
+        for line in pilotctl(run, pool, "show", "--all", "-p", fields, unit).splitlines()
+    )
+    command = f"{RUNNER} --config {CONFIG_ROOT}/{key}/config.json daemon"
+    require(
+        values.get("FragmentPath") == str(path)
+        and values.get("DropInPaths") == ""
+        and values.get("LoadState") == "loaded"
+        and values.get("NeedDaemonReload") == "no"
+        and values.get("UnitFileState") == ("enabled" if enabled else "disabled")
+        and f"path={RUNNER} ; argv[]={command} ;" in values.get("ExecStart", ""),
+        "unexpected effective pilot unit",
+    )
+    if not active:
+        require(
+            values.get("ActiveState") == "inactive" and values.get("MainPID") == "0",
+            "existing pilot process or failure",
+        )
+        return unit
+    pid = values.get("MainPID", "")
+    require(
+        values.get("ActiveState") == "active" and pid.isdecimal() and int(pid) > 0,
+        "pilot is not active",
+    )
+    proc = PROC / pid
+    uidline = next(
+        (line for line in (proc / "status").read_text().splitlines() if line.startswith("Uid:")), ""
+    )
+    require(
+        uidline.split()[1:] == [str(pool["uid"])] * 4 and (proc / "exe").readlink() == Path(RUNNER),
+        "unexpected pilot process identity",
+    )
+    return unit
+
+
+def pilot_ready(run, pool, installed):
+    """Check the existing engine and runner state without installing or repairing anything."""
+    engine(run, pool, complete=True, readonly=True)
+    _, home = identity(pool)
+    for name in (".runner", ".env", ".config/forgejo-runner"):
+        for check in ("-e", "-L"):
+            pool_user(run, pool, "timeout", "5s", "test", "!", check, f"{home}/{name}")
+    if installed:
+        pilot_unit(run, pool, active=True)
+        return
+    unit = f"forgejo-runner-{pool['key']}.service"
+    require(not os.path.lexists(USER_UNITS / unit), "existing pilot unit")
+    for listing in ("list-unit-files", "list-units"):
+        require(
+            not pilotctl(run, pool, listing, "--all", "--no-legend", "--plain", unit),
+            "existing pilot unit",
+        )
+    socket = f"unix:///run/user/{pool['uid']}/docker.sock"
+    docker = ("timeout", "--kill-after=2s", "20s", "docker", "--host", socket)
+    usage = pool_user(run, pool, *docker, "system", "df", "--format", "{{.Type}}={{.TotalCount}}")
+    networks = pool_user(run, pool, *docker, "network", "ls", "--format", "{{.Name}}")
+    require(
+        set(usage.splitlines()) == {"Images=0", "Containers=0", "Local Volumes=0", "Build Cache=0"}
+        and set(networks.splitlines()) == {"bridge", "host", "none"},
+        "pilot engine contains existing workload state",
+    )
+
+
+def start_pilot(run, pool, fresh):
+    """Start the just-installed unit once. Refuse a missing or stopped established service."""
+    if not fresh:
+        pilot_unit(run, pool, active=True)
+        return
+    pilotctl(run, pool, "daemon-reload")
+    unit = pilot_unit(run, pool, active=False, enabled=False)
+    try:
+        pilotctl(run, pool, "enable", unit)
+        pilot_unit(run, pool, active=False)
+        pilotctl(run, pool, "start", unit)
+        pilot_unit(run, pool, active=True)
+    except OSError, ValueError:
+        failed = False
+        for action in ("disable", "stop"):
+            try:
+                pilotctl(run, pool, action, unit)
+            except OSError, ValueError:
+                failed = True
+        if failed:
+            raise ValueError("pilot activation failed; verify disable and stop manually") from None
+        pilot_unit(run, pool, active=False, enabled=False)
+        raise

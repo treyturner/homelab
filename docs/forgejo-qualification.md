@@ -10,11 +10,10 @@ A passing test says nothing about live placement, isolation or SQL.
 Obtain approval for one private repository, reviewed workflow and source
 commits, one dedicated ordinary UID and repo-scoped registration at capacity
 one. Agree who may dispatch, cancel and revoke, and when access ends.
-The [bootstrap](../ansible/README.md) stops at Docker. The [lifecycle
-rehearsal](runner-lifecycle.md) cannot activate a runner. Review the live
-installation path separately. Repeat bootstrap before staging the runner.
-It currently refuses an existing /etc/forgejo-runner. Require a reviewed
-way to recognize only the approved managed state before live use. Never
+Verify zero changes on
+bootstrap before staging. Use the separately approved [activation
+operation](../ansible/README.md#one-ordinary-runner) only after the offline
+routing check. Repeat activation to check the installed state. Never
 bypass an inventory or ownership refusal.
 
 1. **Before dispatch**, verify all writers, refs, triggers, effective job-token

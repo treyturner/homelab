@@ -2,6 +2,7 @@
 
 import fcntl
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -141,10 +142,16 @@ def converge(module, run):
     return changed
 
 
-def apply(module, run):
+@contextmanager
+def guest_lock():
     fd = os.open("/var/lib", os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return converge(module, run)
+        yield
     finally:
         os.close(fd)
+
+
+def apply(module, run):
+    with guest_lock():
+        return converge(module, run)

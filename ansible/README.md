@@ -105,3 +105,73 @@ This role does not upgrade, convert or retire a host.
 
 See [guest recovery and isolation qualification](../docs/guest-recovery.md) for
 operator inspection, guarded repair criteria and offline probe limits.
+
+## One ordinary runner
+
+`activate` is a separate, opt-in operation for a completed guest. It can
+start polling immediately. Obtain [pilot approval](../docs/forgejo-qualification.md)
+first. Verify zero changes on the final bootstrap, including the original
+pool list. Confirm an unused ordinary allocation, independent repository
+ownership, exact server-issued registration, a fresh exclusive label, trusted
+writers and no legacy pickup. Complete the offline queue and cancellation
+check before activation. Block other intake throughout.
+
+Keep the original pools and machine pin. Add these variables only to the
+private operator inventory. The following values are synthetic and unusable.
+
+```yaml
+forgejo_runner_binding:
+  key: alpha
+  uid: 2200
+  label: ci-sample
+  image: example.invalid/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  registration:
+    origin: https://forge.example.invalid
+    scope: repo/example/sample
+    owner_id: 10
+    repo_id: 20
+    runner_id: 30
+    uuid: 12345678-abcd-1234-abcd-123456789abc
+    generation: 1
+forgejo_runner_bundle: /example/signed-bundle
+forgejo_runner_credentials: /example/private-records
+ansible_pipelining: true
+ansible_ssh_args: "-o StrictHostKeyChecking=yes -o ControlPath=none -o RequestTTY=no"
+```
+
+Use the signed bundle and protected UUID record described in [lifecycle
+rehearsal](../docs/runner-lifecycle.md). Use the locked Ansible version,
+native SSH with a non-root operator and passwordless sudo to root. Independently
+verify the effective host key, user, dedicated known-hosts file and identity.
+Use a trusted controller and clean SSH configuration. Require no session or
+stdin recording, sudo input logging, tracing, core dumps, extra callbacks or
+untrusted plugins. Keep debug, verbosity, remote file retention, invocation
+injection, check mode, diffs and async off. Verify private temporary storage
+and exclude the credential source and destination from logs and backups.
+
+```sh
+export ANSIBLE_MODULE_UTILS="$PWD/ansible/roles/forgejo_runner/module_utils"
+.venv/bin/ansible-playbook -i "$INVENTORY" ansible/runner.yml -e forgejo_runner_action=activate
+```
+
+The first pass checks target, bootstrap state and selected engine before
+credential lookup. Only the authenticated binary is staged for file transfer.
+The second module receives the token via pipelined stdin and rechecks the
+guest under the bootstrap lock. Root owns the pinned executable, user unit,
+configuration and token. The exclusive group can read the two private files.
+The runner UID is trusted with its token and its own user manager. The
+ordinary job profile omits daemon access. Confirm that on real containers.
+
+Use the same activation command for repeats. Expect zero changes and unchanged
+start times. Bootstrap and default inspection still refuse a runner installation.
+The activation marker binds the original plan, target and one generation.
+There is no enrollment, rotation, adoption or package repair. A started PID
+proves neither assignment nor effective permissions.
+
+On refusal or interrupted startup, freeze dispatch, verify whether the unit
+is active or enabled, drain and disable it under operator control, revoke
+the registration and confirm rejection. Account for any temporary transfer,
+the versioned binary, /etc/forgejo-runner tree, user unit, enable links and
+activation marker. Inspect ownership and compare against the approved inputs
+privately before separately reviewed cleanup. Never delete the bootstrap
+plan, force a restart, or restore a snapshot with a valid registration.

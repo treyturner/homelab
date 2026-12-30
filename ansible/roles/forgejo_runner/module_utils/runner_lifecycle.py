@@ -10,8 +10,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from runner_contract import plan_id, require, validate
-from runner_render import render
+if __package__:
+    from ansible.module_utils.runner_contract import plan_id, require, validate
+    from ansible.module_utils.runner_render import render
+else:
+    from runner_contract import plan_id, require, validate
+    from runner_render import render
 
 
 @dataclass(frozen=True)
