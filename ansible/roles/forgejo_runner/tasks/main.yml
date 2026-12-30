@@ -6,3 +6,23 @@
     machine_sha256: "{{ forgejo_runner_machine_sha256 }}"
     pools: "{{ forgejo_runner_pools }}"
     manifest: "{{ lookup('ansible.builtin.file', playbook_dir + '/../docs/candidates.toml', rstrip=false) }}"
+  when: forgejo_runner_action | default('inspect') != 'activate'
+
+- name: Activate one preassigned ordinary repository runner
+  when: forgejo_runner_action | default('inspect') == 'activate'
+  block:
+    - name: Forbid bootstrap checkpoints during activation
+      ansible.builtin.assert:
+        that: forgejo_runner_checkpoint | default('none') == 'none'
+
+    - name: Verify the guest before delivering one protected credential
+      runner_activate:
+        machine_sha256: "{{ forgejo_runner_machine_sha256 }}"
+        pools: "{{ forgejo_runner_pools }}"
+        manifest: >-
+          {{ lookup('ansible.builtin.file', playbook_dir + '/../docs/candidates.toml', rstrip=false) }}
+        binding: "{{ forgejo_runner_binding }}"
+        bundle: "{{ forgejo_runner_bundle }}"
+        credentials: "{{ forgejo_runner_credentials }}"
+      no_log: true
+      diff: false

@@ -72,6 +72,13 @@ def package_inventory(module, pins):
 
 
 def inspect_host(module):
+    for path in ("/etc/forgejo-runner", "/opt/forgejo-runner", STATE / "activation"):
+        require(not os.path.lexists(path), "existing runner state")
+    return inspect_base(module)
+
+
+def inspect_base(module):
+    """Shared checks. Activation separately checks the entire runner installation."""
     require(
         hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
         == module.params["machine_sha256"],
@@ -203,7 +210,6 @@ def inspect_host(module):
         "/var/lib/docker",
         "/var/lib/containerd",
         "/var/lib/forgejo-runner",
-        "/etc/forgejo-runner",
         "/usr/local/bin/docker",
         "/usr/local/bin/dockerd",
     ]
