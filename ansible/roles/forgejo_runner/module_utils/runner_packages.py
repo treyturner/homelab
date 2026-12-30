@@ -88,21 +88,33 @@ def install_file(path, data, mode=0o644):
     Path(out.name).replace(path)
 
 
+def policy_receipt(path):
+    if not os.path.lexists(path):
+        return b"absent"
+    require(safe_file(path) and os.access(path, os.X_OK), "unsafe prior policy")
+    meta = path.stat()
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return (
+        f"{meta.st_dev} {meta.st_ino} {meta.st_uid} {meta.st_gid} {meta.st_mode} {digest}"
+    ).encode()
+
+
 def validate_policy(managed):
     if os.path.lexists(POLICY):
         require(safe_file(POLICY) and os.access(POLICY, os.X_OK), "unsafe policy")
-    if os.path.lexists(BACKUP):
-        require(
-            managed
-            and safe_file(BACKUP)
-            and (approved(POLICY, GUARD.encode()) or POLICY.samefile(BACKUP)),
-            "unexpected backup",
-        )
-    if approved(POLICY, GUARD.encode()):
-        require(managed and (STATE / "guard").exists(), "unknown guard")
+    marker = STATE / "guard"
+    active = approved(POLICY, GUARD.encode())
+    backup = os.path.lexists(BACKUP)
+    if active or backup or os.path.lexists(marker):
+        require(managed and safe_file(marker), "unknown guard")
+        if backup:
+            require(safe_file(BACKUP) and (active or POLICY.samefile(BACKUP)), "unexpected backup")
+        original = BACKUP if active else POLICY
+        require(approved(marker, policy_receipt(original)), "prior policy evidence mismatch")
 
 
 def restore():
+    validate_policy(True)
     if approved(POLICY, GUARD.encode()):
         if BACKUP.exists():
             BACKUP.replace(POLICY)
@@ -118,7 +130,7 @@ def restore():
 def guarded():
     validate_policy(True)
     restore()
-    install_file(STATE / "guard", b"install\n")
+    install_file(STATE / "guard", policy_receipt(POLICY))
     try:
         if POLICY.exists():
             os.link(POLICY, BACKUP)
