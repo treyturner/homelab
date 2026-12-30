@@ -102,3 +102,6 @@ are ambiguous, stop. Preserve private evidence, recover the original policy
 under operator review and coordinate a clean rebuild. Never clear the state
 directory to force adoption or revert a disk with live registrations.
 This role does not upgrade, convert or retire a host.
+
+See [guest recovery and isolation qualification](../docs/guest-recovery.md) for
+operator inspection, guarded repair criteria and offline probe limits.
