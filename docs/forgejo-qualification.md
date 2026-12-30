@@ -1,95 +1,71 @@
-# Offline Forgejo qualification fixtures
+# Qualifying an ordinary Forgejo runner
 
-`make test` exercises synthetic records and shell stubs. To inspect the
-disabled job fragment, run `python tools/service_fixture.py`. It prints JSON
-to stdout. Keep fixtures outside all workflow discovery paths. There is no
-dispatch, real repository, valid action pin or registry connection here.
+[The example](../examples/forgejo-job.yml) is a disabled job fragment with
+synthetic pins and no trigger. `make test` checks its boundaries, runs
+ShellCheck and exercises shell branches with stand-ins for Git and psql.
+A passing test says nothing about live placement, isolation or SQL.
 
-## Prove the job ran in the right place
+## One private pilot, once per trust boundary
 
-Use a separately reviewed private controller. Verify the effective writers
-and triggers on every ref, inherited runners, mirror execution policy and
-the exact server build before submitting anything. A label alone does not
-exclude a global runner. Stop if an unauthorized runner could take the job.
-Never run public PR code on private runners. The only modeled trigger is
-manual dispatch, subject to verification on the selected build.
+Obtain approval for one private repository, reviewed workflow and source
+commits, one dedicated ordinary UID and repo-scoped registration at capacity
+one. Agree who may dispatch, cancel and revoke, and when access ends.
+The [bootstrap](../ansible/README.md) stops at Docker. The [lifecycle
+rehearsal](runner-lifecycle.md) cannot activate a runner. Review the live
+installation path separately. Repeat bootstrap before staging the runner.
+It currently refuses an existing /etc/forgejo-runner. Require a reviewed
+way to recognize only the approved managed state before live use. Never
+bypass an inventory or ownership refusal.
 
-`tools/routing_evidence.py` compares three independent inputs.
+1. **Before dispatch**, verify all writers, refs, triggers, effective job-token
+   rights and runner inheritance on the installed Forgejo version. Exclude
+   untrusted events, production secrets and any matching legacy or global
+   runner. Keep mirrors disabled. Pin real checkout and image revisions.
+   Use a fresh database-only secret for the service example. Publish no ports.
+2. **Check routing.** Confirm registration ownership and the advertised label.
+   Hold the candidate offline. Queue a harmless manual job for a bounded
+   interval, cancel it and verify no assignment through cancellation.
+   Run the same approved revision online. Match the exact event, attempt,
+   job and task to the assigned registration in authenticated server records
+   and independently to the service UID and container on the host. Check the
+   actual checkout SHA. A label, poll gap or job echo cannot prove placement.
+3. **Check access.** Inspect the actual job, actions and services for extra
+   mounts, privileges, host networking, daemon sockets, TLS material and TCP
+   access. Test permitted paths and denied access to peers and protected
+   networks using reachable synthetic controls for each address family.
+   Verify disabled families are blocked. Confirm no persisted checkout
+   credentials. Prove read-only access with effective ACLs and a separately
+   approved disposable canary. Match a same-principal read and valid denied
+   write to server audit and unchanged state. An expired token or missing
+   object is inconclusive. Stop and revoke on unexpected access.
+4. **Check recovery.** Prove real database connectivity for the path in use.
+   For a service use its alias and a job-only network. Check cleanup after
+   success and cancellation. Repeat the approved install and activation with
+   zero changes, including unchanged unit start times and credentials. Cold start
+   without a service-user login, verify the new boot, rootless socket and
+   limits, then repeat the successful job. Block intake on any ambiguity.
+5. **Close the pilot.** Stop intake, drain and stop polling, revoke temporary
+   access and verify rejection. Remove only pilot-owned resources and check
+   for residue. Continued operation requires explicit approval.
 
-* The approved plan specifies the exact event, scope, candidate registration,
-  Linux identity, boot, challenge and deadline. Hash the canonical HTTPS
-  origin and build into the server field. Use independent SHA-256 bindings
-  for boot and challenge. Record the reviewed workflow ref and SHA separately
-  from the source SHA. Never derive expected values from the job.
-* The authenticated server history must cover submission through terminal
-  status, every attempt to assign this job, and effective matching runner IDs
-  across all scopes, including offline registrations. Check continuous polling
-  state and the candidate's actual advertised label independently. For a queued negative, wait the agreed interval and
-  verify cancellation without any task. Keep the intended runner online for
-  wrong-owner and unlisted-repository negatives. A polling gap fails the test.
-* An independent host observer maps task and service process to registration,
-  job, UID, cgroup, boot and actual checkout. Join authoritative task records
-  when the job API omits runner ID. Reject a label, repository-visible runner
-  or job echo as assignment proof.
+Keep one short private note with revisions, versions, run links, actual
+assignment, outcomes and gaps. Use existing server and host records.
+Keep credentials, raw inspect output and private logs out of this tree.
+Normal CI checks the exact head, runs the workload and cleans up. Repeat
+affected controls when identity, rights, runtime, network or routing changes.
 
-Use `verify_batch` with aligned plans, histories and host records. For a
-negative, pass no host assignment. Use one clock normalized by a trusted
-controller and a fresh one-time challenge per job. Check source authenticity,
-schema types, timing uncertainty and replay history before calling these
-offline consistency checks. They do not authenticate input, prevent replay
-between calls or prove completeness of the planned campaign.
+## Expand only with separate approval
 
-`verify_denials` requires effective read-only ACLs and authorization denials
-for Git, packages, releases and registry. A separate canary approval is
-required. Use only valid disposable operations with a successful read under
-the same live job principal and verified unchanged inventory and audit trail.
-Bind each approved target digest, operation and request IDs to both the
-observed requests and the audit trail. Use an opaque handle for the principal. Never store a token or
-token digest. Missing objects, invalid requests, egress failure or a branch
-rule alone cannot prove this. A surface that cannot be verified blocks
-qualification. Stop and revoke on any unexpected write.
-
-`verify_rotation` requires separate old, replacement and post-boot assignments,
-a matched revocation, a successful replacement authentication control and
-continuous evidence of no successful old polling. Prove the old credential
-was actually rejected. Require independent evidence of an admission hold through revocation,
-zero jobs and stopped polling before starting the replacement. Never restore a suspect registration.
-
-## Service and Docker tests still required privately
-
-Replace all synthetic references through independent review of a private
-harness. Use immutable image digests and checkout revision, no persisted
-credentials and no host-published service ports. The illustrative database
-secret reference is inert. Use short-lived random database-only material,
-keep it out of arguments, logs and inspection output, and never inject
-registration or controller secrets. The PostgreSQL block checks write/read,
-a uniqueness exception and subtransaction rollback. The Redis step uses
-a short-lived marker. Shell stubs test control flow only. Private runs must
-use distinct random markers and demonstrate real SQL and Redis isolation
-with overlapping jobs, identical service aliases and separate networks,
-across organizations and during a temporary capacity-two ordinary test.
-Restore limits, inspect residue and recheck after cancellation and failure.
-
-Inspect ordinary jobs, actions and services externally for default and
-alternate sockets, TCP daemon reachability, TLS material, bind mounts,
-capabilities and unsafe workflow options. Only the dedicated Docker identity
-may build, run and remove a pinned test image. Show that its second job queues
-and that the first can read a synthetic same-UID marker but cannot reach
-another UID. Never probe real credentials. Check timeout, deliberate failure,
-cold boot, builders, caches, scratch paths and network disposal independently.
-
-## Dual-stack policy checks
-
-`tools/network_evidence.py` enumerates synthetic controls for each actor,
-namespace, family and path with `cases(plan)`. Join host and target evidence
-using `verify`. Require independent reachability controls before and after
-each observation. Exercise both bridge and Docker host mode. An independently
-proved admission block can replace host-mode traffic evidence only for a direct
-Docker API request on the same dedicated UID and engine with a working
-bridge launch. A workflow or wrapper rejection cannot establish this. Missing IPv6,
-family fallback, an unresponsive target or an unobserved policy decision
-cannot count as denial. Use synthetic destinations representing management,
-metadata, secret service and peer pools. Never target real protected services.
-Confirm the exact RootlessKit network, port and namespace behavior and the
-actual firewall path. Success on synthetic addresses alone cannot establish
-coverage of the intended policy. No job or live network probe runs here.
+* **Another tenant or shared pool** — prove wrong-owner and unlisted-repo
+  denials with a working in-scope control. Exercise simultaneous same-alias
+  services, distinct markers, real write/read/uniqueness rollback, a second
+  service, resource limits and cleanup after failure and timeout.
+* **Docker access** — require a separate trusted UID and engine. Check
+  build/run/remove, queueing, same-UID exposure and peer denial. Compare
+  bridge and host networking, actual namespaces, RootlessKit drivers,
+  loopback and IPv4/IPv6 controls. Verify a host-mode block directly at the
+  same Docker API that permits a bridge launch. A wrapper refusal is insufficient.
+* **Credential or package changes** — hold admission, drain and stop old
+  polling before replacement. Prove assignment before planned revocation
+  and old-token rejection afterwards. Keep interrupted installation and
+  [rebuild qualification](guest-recovery.md) separate from routine CI.

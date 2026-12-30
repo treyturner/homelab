@@ -1,0 +1,47 @@
+---
+# Disabled job fragment only. All image digests and revisions are synthetic.
+if: ${{ false }}
+runs-on: fixture-alpha
+timeout-minutes: 3
+container:
+  image: registry.example.invalid/ci@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+services:
+  postgres:
+    image: registry.example.invalid/pg@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    env:
+      POSTGRES_DB: fixture
+      POSTGRES_USER: fixture
+      POSTGRES_PASSWORD: ${{ secrets.FIXTURE_POSTGRES_PASSWORD }}
+steps:
+  - uses: https://forgejo.example.invalid/actions/checkout@0123456789abcdef0123456789abcdef01234567
+    with:
+      ref: "89abcdef0123456789abcdef0123456789abcdef"
+      persist-credentials: false
+      github-server-url: https://forgejo.example.invalid
+  - name: Check checkout and common Docker access paths
+    shell: sh
+    env:
+      EXPECTED_SHA: "89abcdef0123456789abcdef0123456789abcdef"
+    run: |
+      set -eu
+      actual=$(git rev-parse HEAD)
+      test "$actual" = "$EXPECTED_SHA" || exit 2
+      test -z "${DOCKER_HOST-}${DOCKER_CONTEXT-}${DOCKER_CERT_PATH-}${DOCKER_TLS_VERIFY-}" || exit 3
+      for path in /var/run/docker.sock /run/docker.sock "${XDG_RUNTIME_DIR:-/run}/docker.sock"; do
+        test ! -S "$path"
+      done
+  - name: Read from PostgreSQL over the job network
+    shell: sh
+    env:
+      PGPASSWORD: ${{ secrets.FIXTURE_POSTGRES_PASSWORD }}
+    run: |
+      set -eu
+      for attempt in 1 2 3 4 5 6; do
+        if result=$(timeout -k 1s 3s psql -XAtw -h postgres -U fixture -d fixture \
+          -v ON_ERROR_STOP=1 -c 'SELECT 1' 2>/dev/null) && [ "$result" = 1 ]; then
+          exit 0
+        fi
+        if [ "$attempt" -lt 6 ]; then sleep 1; fi
+      done
+      echo 'PostgreSQL readback failed' >&2
+      exit 1
