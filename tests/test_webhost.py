@@ -1,5 +1,6 @@
 """No cloud, SSH, container engine, root or private fixtures needed."""
 
+import ast
 import hashlib
 import io
 import json
@@ -149,8 +150,57 @@ def test_webhost(tmp_path):
             assert config["sinks"]["upstream"]["tls"]["verify_hostname"]
             assert "ports" not in service
     assert play(tmp_path).count("changed=0 ") == 2
+    if os.environ.get("WEBHOST_SMOKE") == "1":
+        from webhost_smoke import exercise
+
+        exercise(tmp_path, root)
     play(tmp_path, "--limit", "webhosts", "-e", '{"trusted_webhost_sites":[]}')
-    assert json.loads((site / "config/caddy.json").read_bytes()) == BASE
+    current = json.loads((site / "config/caddy.json").read_bytes())
+    names = current["apps"]["http"]["servers"]["https"]["logs"]["logger_names"]
+    assert names == {
+        "radio.example.invalid": ["webhost.radio"],
+        "media.example.invalid": ["webhost.radio"],
+    }
+    assert edge.merge(current, {"app": "radio", "sites": {}, "digests": {}})
+    assert current == BASE
+
+
+def test_preserve_external_logging():
+    config = json.loads(json.dumps(BASE))
+    config["logging"] = {"logs": {"existing": {"level": "INFO"}}}
+    previous = json.loads(json.dumps(config))
+    plan = {"app": "radio", "domains": ["radio.example.invalid"], "sites": {}, "digests": {}}
+    with pytest.raises(ValueError, match="existing Caddy logging"):
+        edge.merge(config, plan)
+    assert config == previous
+    assert not edge.merge(config, dict(plan, domains=[]))
+    assert config == previous
+
+
+def test_request_query():
+    ast.parse(Path("tools/web_requests.py").read_text(), feature_version=(3, 11))
+    record = {
+        "kind": "request",
+        "site": "birds",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "latency_ms": 100,
+        "status": 200,
+    }
+    lines = [json.dumps(dict(record, latency_ms=i)) for i in range(1, 20)]
+    lines += [
+        json.dumps(dict(record, status=503, private="ignored")),
+        json.dumps(dict(record, site="invalid/path")),
+        json.dumps(dict(record, latency_ms=-1)),
+        "unstructured line",
+    ]
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "tools/web_requests.py", "--last", "0"],
+        text=True,
+        input="\n".join(lines),
+        capture_output=True,
+        check=True,
+    )
+    assert result.stdout.splitlines()[1:] == ["birds 20 0 1 10 19 100"]
 
 
 def test_manifest_precedes_writes(tmp_path):

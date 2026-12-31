@@ -13,6 +13,7 @@ services:
     mem_limit: 128m
     memswap_limit: 128m
     cpus: 0.25
+    cpu_shares: 128
     pids_limit: 48
 {% if trusted_webhost_receiver %}
     ports: ["{{ trusted_webhost_telemetry.bind }}:{{ trusted_webhost_telemetry.port }}:6000"]
@@ -28,6 +29,7 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /var/log/webhost:/events:ro
+      - /srv/edge/state/webhost-access:/access:ro
 {% endif %}
     logging:
       driver: local
