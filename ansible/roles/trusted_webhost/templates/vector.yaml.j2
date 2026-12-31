@@ -21,6 +21,11 @@ sources:
     type: host_metrics
     collectors: [cpu, memory, load]
     scrape_interval_secs: 60
+  requests:
+    type: file
+    include: ["/access/requests*.log"]
+    fingerprint: {strategy: device_and_inode}
+    max_line_bytes: 4096
   operations:
     type: file
     include: [/events/deploy.log, /events/backup.log]
@@ -37,6 +42,30 @@ transforms:
                     "memory_swap_free_bytes", "load1", "logical_cpus"], .name) { abort }
       del(.tags.host)
       del(.host)
+  access:
+    type: remap
+    inputs: [requests]
+    drop_on_error: true
+    drop_on_abort: true
+    source: |
+      event = parse_json!(string!(.message))
+      logger = string!(event.logger)
+      site = replace(logger, r'^http\.log\.access\.webhost\.', "")
+      if !starts_with(logger, "http.log.access.webhost.") ||
+         !includes({{ ([trusted_webhost_app.name] + (trusted_webhost_sites | map(attribute='name') | list)) | to_json }}, site) { abort }
+      status = int!(event.status)
+      seconds = float!(event.duration)
+      if status < 100 || status > 599 || seconds < 0.0 || seconds > 86400.0 { abort }
+      . = {
+        "kind": "request", "site": site, "status": status,
+        "timestamp": from_unix_timestamp!(to_int!(float!(event.ts) * 1000.0), unit: "milliseconds"),
+        "latency_ms": round(seconds * 1000.0, precision: 2)
+      }
+  limited:
+    type: throttle
+    inputs: [access]
+    threshold: 300
+    window_secs: 10
   deployments:
     type: remap
     inputs: [operations]
@@ -51,7 +80,7 @@ transforms:
 sinks:
   upstream:
     type: vector
-    inputs: [deployments, measurements]
+    inputs: [deployments, measurements, limited]
     address: "{{ trusted_webhost_telemetry.host }}:{{ trusted_webhost_telemetry.port }}"
     tls:
       enabled: true
@@ -60,6 +89,9 @@ sinks:
       ca_file: /etc/vector/tls/ca.crt
       crt_file: /etc/vector/tls/peer.crt
       key_file: /etc/vector/tls/peer.key
+    # Limit replay as well as fresh requests. Leave room for shared counters.
+    batch: {max_events: 64, timeout_secs: 1}
+    request: {concurrency: 1, rate_limit_num: 1, rate_limit_duration_secs: 1}
     buffer:
       type: disk
       max_size: 268435488

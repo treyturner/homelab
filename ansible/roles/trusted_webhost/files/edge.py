@@ -50,6 +50,60 @@ def unpack(archive, dest):
     return True
 
 
+def access_logging(config, server, plan):
+    """Map only managed hosts to inventory names. Leave unrelated logging alone."""
+    prefix = "http.log.access.webhost"
+    logging = {
+        "logs": {
+            "default": {"exclude": [prefix, "http.log.error.webhost"]},
+            "webhost": {
+                "include": [prefix],
+                "writer": {
+                    "output": "file",
+                    "filename": "/config/webhost-access/requests.log",
+                    "roll_size_mb": 5,
+                    "roll_keep": 2,
+                    "roll_compression": "none",
+                },
+                "encoder": {
+                    "format": "filter",
+                    "wrap": {"format": "json"},
+                    "fields": {
+                        key: {"filter": "delete"}
+                        for key in ("request", "resp_headers", "user_id", "err_id", "err_trace")
+                    },
+                },
+            },
+        }
+    }
+    previous = server.get("logs", {})
+    owned = (
+        config.get("logging") == logging
+        and set(previous) == {"logger_names", "skip_unmapped_hosts"}
+        and previous["skip_unmapped_hosts"] is True
+        and all(
+            len(names) == 1 and names[0].startswith("webhost.")
+            for names in previous["logger_names"].values()
+        )
+    )
+    if not plan.get("domains"):
+        if owned:
+            del config["logging"], server["logs"]
+        return owned
+    if not owned and ("logs" in server or "logging" in config):
+        raise ValueError("Reconcile existing Caddy logging before enabling request telemetry")
+    sites = {plan["app"]: plan["domains"], **plan["sites"]}
+    logs = {
+        "skip_unmapped_hosts": True,
+        "logger_names": {
+            host: ["webhost." + name] for name, hosts in sites.items() for host in hosts
+        },
+    }
+    config["logging"] = logging
+    server["logs"] = logs
+    return previous != logs
+
+
 def merge(config, plan):
     server = config["apps"]["http"]["servers"]["https"]
     if server.get("protocols") != ["h1", "h2"] or "listen_protocols" in server:
@@ -79,6 +133,7 @@ def merge(config, plan):
             }
         )
     changed = other != server["routes"]
+    changed |= access_logging(config, server, plan)
     server["routes"] = other
     return changed
 

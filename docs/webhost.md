@@ -134,20 +134,78 @@ Apply with `--limit web_receivers` first, then the web host. To omit telemetry
 from a fresh installation omit the receiver and set the telemetry mapping
 to an empty dictionary. Omission does not tear down installed services.
 
-The sender emits allowlisted deployment and backup outcomes plus five
-one-minute host metrics. It has read-only proc/sys and event mounts, with no
-Docker socket or mail data. Only normalized events cross the mutually
-authenticated connection. Keep raw app logs local. The sender's 256 MiB disk
-buffer drops new entries when full. The receiver uses the Docker local driver
-with five 10 MiB segments. This is size-based history, with no guaranteed
-time window. Inspect privately with `docker compose -p web-telemetry -f
-/etc/web-telemetry/compose.yml logs --since 1h`. Check latest receipt, dropped
-events, restarts and backlog after an outage. Keep external uptime and
-backup-failure alerts independent.
+### Request history and latency
+
+With telemetry enabled, the shared HTTPS server maps configured domains
+to short site names. Unmapped hosts are skipped. The role refuses to replace
+foreign logging configuration. The reviewed Caddy 2.11.4 configuration drops
+the request object, response headers and user identifier before writing to
+`/config/webhost-access/requests.log` on the existing state mount. Rotation
+keeps one active file and two backups of 5 MiB each. Keep this directory
+private. For mapped sites, suppress Caddy's duplicate request-bearing error
+logger on stderr. A failed upstream still appears as a sanitized access
+event with HTTP status and duration. The sender reads only that subtree, operation events and host counters.
+No Docker socket, application secrets or mail volumes are mounted.
+
+Vector 0.64.0 rebuilds each request from an allowlist. The receiver gets
+the event type, UTC event time, inventory site, HTTP status and total
+duration in milliseconds, plus Vector's source type. No URL, query, IP,
+headers, payload or raw application output is forwarded. Long media
+transfers contribute their full duration. This measures completed requests,
+including transfer time. Durations over 24 hours and invalid statuses are
+discarded. Five one-minute host metrics and deployment and backup outcomes
+share the authenticated connection.
+
+From the operator's checkout set `RECEIVER` to the pinned SSH alias of
+the collector. Use an authorized administrative connection. Keep the
+Docker API private. The receiver streams a bounded slice of its local log.
+Python runs on the workstation. The first command summarizes the last
+hour by site and shows the latest 20 requests. The second narrows the
+sample to slow HTTP errors on one site.
+
+```bash
+set -o pipefail
+web_history() {
+  ssh -T "$RECEIVER" 'sudo -n docker compose -p web-telemetry -f /etc/web-telemetry/compose.yml logs --no-color --no-log-prefix --tail 10000 --since 1h telemetry'
+}
+web_history | python3 tools/web_requests.py
+web_history | python3 tools/web_requests.py --site birds --errors --min-ms 250 --last 10
+```
+
+Use Python 3.11 or newer. Counts, 4xx/5xx totals, nearest-rank p50, p95 and
+max apply to the matching sample. `--last 0` hides individual requests.
+Docker filters by receipt time. The displayed timestamps are request log
+times, so a delayed batch can include older events. Inspect `web_history`
+privately for host measurements and operation events. If an existing
+private Grafana installation has a log backend, an optional collector-side
+Vector sink can forward the same sanitized events there. Index only site
+and status class, parse `latency_ms` at query time, and keep backend
+credentials on the receiver. No dashboard or new listener is installed.
+
+### Limits and failure behavior
+
+Caddy writes locally independently of the receiver. Vector throttles the
+combined access stream at 300 events per 10 seconds before the shared
+256 MiB disk queue. The upstream batches at most 64 events per request,
+one request per second and one in flight, so a backlog can drain faster
+than new traffic. These settings bound event batches, not wire bytes or
+disk I/O. Excess request events are dropped. A full queue can drop new
+deploy, backup and metric events too. During a long outage rotation can also discard unread
+records. The receiver uses five 10 MiB Docker local log segments. This is
+a size budget with no guaranteed time window. A burst can bias percentiles.
+Check receiver freshness, sender discard warnings and restarts after an
+outage. Keep external uptime and backup alerts independent.
+
+Use `WEBHOST_SMOKE=1 make check` with a disposable Docker Compose engine and
+OpenSSL to exercise the staged configuration over an internal network with
+synthetic certificates, request canaries, a stopped receiver and a short
+burst. The test uses container-local HTTP for Caddy and real mTLS between
+agents. It does not exercise public TLS, fill the disk or measure mail.
 
 Both agents start capped at 128 MiB, no additional swap, 0.25 CPU and
-48 tasks. Measure available RAM and disk, mail queue latency, CPU and I/O
-during busy delivery, backups and a telemetry burst. Start on the existing
+48 tasks. Their CPU shares are 128 so other workloads have priority under
+contention. Measure available RAM and disk, mail queue latency, CPU and I/O
+during busy delivery, backups, a burst and backlog replay. Start on the existing
 mail host only if the full cap and log rotation fit comfortably above its
 observed working set. Stop the telemetry project first on pressure. No mail
 resizing, global daemon tuning, shared volumes or public dashboard is required.

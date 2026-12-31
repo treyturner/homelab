@@ -36,7 +36,7 @@ def validate_workflow(text: str) -> None:
     assert verify["run"].splitlines() == [
         'test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"',
         'echo "Testing $EXPECTED_SHA"',
-        "make check",
+        "WEBHOST_SMOKE=1 make check",
         "bash tools/development-smoke.sh",
     ]
 
