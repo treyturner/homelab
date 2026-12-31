@@ -1,8 +1,10 @@
 [Unit]
 Description=Dedicated rootless workspace engine
-After=network.target
+Requires=dbus.socket
+After=dbus.socket
 
 [Service]
+Environment=PATH=/usr/bin:/usr/sbin:/bin:/sbin
 Type=notify
 NotifyAccess=all
 ExecStart=/usr/bin/dockerd-rootless.sh --host=unix:///home/devengine/api/docker.sock --group=0

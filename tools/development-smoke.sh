@@ -27,7 +27,8 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 EOF
 sudo /usr/sbin/sshd -f "$scratch/sshd"
-export ANSIBLE_SSH_ARGS="-o IdentitiesOnly=yes -o UserKnownHostsFile=$scratch/known_hosts -o StrictHostKeyChecking=yes"
+export ANSIBLE_PIPELINING=true
+export ANSIBLE_SSH_ARGS="-o ControlMaster=auto -o ControlPersist=60s -o ControlPath=$scratch/control -o IdentitiesOnly=yes -o UserKnownHostsFile=$scratch/known_hosts -o StrictHostKeyChecking=yes"
 for name in DEVELOPMENT_ADMIN_PASSWORD DEVELOPMENT_DATABASE_PASSWORD CODER_FIRST_USER_PASSWORD; do
     value=$(openssl rand -hex 32)
     echo "::add-mask::$value"
@@ -38,7 +39,11 @@ apply() {
         --private-key "$scratch/client" -u "$(id -un)" \
         -e '{"cloud_development_fixture":true,"ansible_host":"127.0.0.1","ansible_port":22278}'
 }
-apply
+if ! apply; then
+    sudo journalctl -b _SYSTEMD_USER_UNIT=workspace.service -n 45 --no-pager \
+        | grep -iE 'error|failed|denied|not found|unable|invalid' | cut -c1-400 || true
+    exit 1
+fi
 apply | tee "$scratch/repeat"
 grep -E 'changed=0 +unreachable=0 +failed=0' "$scratch/repeat"
 
