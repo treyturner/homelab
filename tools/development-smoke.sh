@@ -43,7 +43,7 @@ apply() {
 # daemon's startup log, separate from application configuration and CLI state.
 sudo install -d /etc/systemd/user/workspace.service.d
 printf '%s\n' '[Service]' 'StandardOutput=append:%t/workspace-start.log' 'StandardError=inherit' \
-    | sudo tee /etc/systemd/user/workspace.service.d/ci.conf >/dev/null
+    | sudo install -m 0644 /dev/stdin /etc/systemd/user/workspace.service.d/ci.conf
 if ! apply; then
     if uid=$(id -u devengine); then
         sudo tail -n 35 "/run/user/$uid/workspace-start.log" | cut -c1-450 || true
