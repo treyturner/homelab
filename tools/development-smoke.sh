@@ -46,7 +46,9 @@ printf '%s\n' '[Service]' 'StandardOutput=append:%t/workspace-start.log' 'Standa
     | sudo install -m 0644 /dev/stdin /etc/systemd/user/workspace.service.d/ci.conf
 if ! apply; then
     if uid=$(id -u devengine); then
-        sudo tail -n 35 "/run/user/$uid/workspace-start.log" | cut -c1-450 || true
+        sudo ls -ldn /home/devengine/api{,/docker.sock} || true
+        sudo journalctl -kb --grep='apparmor="DENIED".*(docker|rootless)' -n 3 --no-pager || true
+        sudo tail -n 12 "/run/user/$uid/workspace-start.log" | cut -c1-450 || true
         sudo runuser -u devengine -- env XDG_RUNTIME_DIR="/run/user/$uid" \
             systemctl --user --no-pager status workspace.service || true
         sudo grep rootlesskit /sys/kernel/security/apparmor/profiles || true
@@ -60,6 +62,10 @@ uid=$(id -u devengine)
 test "$(systemctl show "user-$uid.slice" -p MemoryMax --value)" = 4294967296
 sudo runuser -u devengine -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user restart workspace
 sudo docker -H unix:///home/devengine/api/docker.sock info --format '{{.CgroupDriver}}' | grep -x systemd
+sudo docker compose -p development -f /srv/cloud-development/compose.yml exec -T coder \
+    sh -ec 'id; grep -E "^(Uid|Gid|Groups):" /proc/1/status; ls -ldn /workspace-api /workspace-api/docker.sock
+            curl -fsS --unix-socket /workspace-api/docker.sock http://localhost/_ping' | tee "$scratch/ping"
+grep -x OK "$scratch/ping"
 sudo nft list table inet devengine | grep '169.254.0.0/16'
 url=http://192.0.2.78:7080
 export CODER_CONFIG_DIR="$scratch/config" CODER_FIRST_USER_TRIAL=false

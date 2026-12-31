@@ -24,7 +24,8 @@ services:
     depends_on:
       db: {condition: service_healthy}
     networks: [database, control]
-    group_add: ["{{ cloud_development_owner.group }}"]
+    # The provisioner's child processes must retain the socket group too.
+    user: "1000:{{ cloud_development_owner.group }}"
     env_file: [coder.env]
     volumes:
       - /home/devengine/api:/workspace-api:ro

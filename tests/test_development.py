@@ -45,7 +45,7 @@ def test_independent_stages(omni, paper):
     assert "redir https://example.invalid/ 308" in edge
     assert edge.count("@operator remote_ip 192.0.2.40") == edge.count("respond 403") == omni + paper
     assert services["edge"]["ports"] == ["80:80", "443:443"]
-    assert services["coder"]["group_add"] == ["1004"]
+    assert services["coder"]["user"] == "1000:1004"
     assert services["coder"]["volumes"] == ["/home/devengine/api:/workspace-api:ro"]
     assert project["networks"]["database"]["internal"]
     for name, service in services.items():

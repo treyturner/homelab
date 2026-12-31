@@ -72,7 +72,8 @@
     cmd: >-
       docker compose -p development -f compose.yml exec -T coder
       sh -c 'test -S /workspace-api/docker.sock && test -w /workspace-api/docker.sock
-      && test ! -e /var/run/docker.sock'
+      && test ! -e /var/run/docker.sock
+      && curl -fsS --unix-socket /workspace-api/docker.sock http://localhost/_ping'
     chdir: "{{ cloud_development_root }}"
   changed_when: false
 
