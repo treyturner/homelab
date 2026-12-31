@@ -39,9 +39,18 @@ apply() {
         --private-key "$scratch/client" -u "$(id -un)" \
         -e '{"cloud_development_fixture":true,"ansible_host":"127.0.0.1","ansible_port":22278}'
 }
+# Hosted images may discard user journal records. Keep only the synthetic
+# daemon's startup log, separate from application configuration and CLI state.
+sudo install -d /etc/systemd/user/workspace.service.d
+printf '%s\n' '[Service]' 'StandardOutput=append:%t/workspace-start.log' 'StandardError=inherit' \
+    | sudo tee /etc/systemd/user/workspace.service.d/ci.conf >/dev/null
 if ! apply; then
-    sudo journalctl -b _SYSTEMD_USER_UNIT=workspace.service -n 45 --no-pager \
-        | grep -iE 'error|failed|denied|not found|unable|invalid' | cut -c1-400 || true
+    if uid=$(id -u devengine); then
+        sudo tail -n 35 "/run/user/$uid/workspace-start.log" | cut -c1-450 || true
+        sudo runuser -u devengine -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+            systemctl --user --no-pager status workspace.service || true
+        sudo grep rootlesskit /sys/kernel/security/apparmor/profiles || true
+    fi
     exit 1
 fi
 apply | tee "$scratch/repeat"
