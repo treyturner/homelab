@@ -46,7 +46,9 @@ printf '%s\n' '[Service]' 'StandardOutput=append:%t/workspace-start.log' 'Standa
     | sudo install -m 0644 /dev/stdin /etc/systemd/user/workspace.service.d/ci.conf
 if ! apply; then
     if uid=$(id -u devengine); then
-        sudo ls -ldn /home/devengine/api{,/docker.sock} || true
+        sudo getfacl -pn /home/devengine/api{,/docker.sock} || true
+        sudo docker compose -p development -f /srv/cloud-development/compose.yml exec -T coder \
+            sh -c 'id; ls -ldn /workspace-api /workspace-api/docker.sock; cat /proc/self/attr/current' || true
         sudo journalctl -kb --grep='apparmor="DENIED".*(docker|rootless)' -n 3 --no-pager || true
         sudo tail -n 12 "/run/user/$uid/workspace-start.log" | cut -c1-450 || true
         sudo runuser -u devengine -- env XDG_RUNTIME_DIR="/run/user/$uid" \

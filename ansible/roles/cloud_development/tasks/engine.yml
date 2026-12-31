@@ -1,7 +1,7 @@
 ---
 - name: Install engine prerequisites and user session support
   ansible.builtin.apt:
-    name: [uidmap, dbus-user-session, slirp4netns, ca-certificates, nftables]
+    name: [acl, uidmap, dbus-user-session, slirp4netns, ca-certificates, nftables]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -90,6 +90,21 @@
     done
   changed_when: false
 
+- name: Keep inherited host ACLs off the dedicated home and its future sockets
+  ansible.builtin.shell: |
+    set -eu
+    for dir in /home/devengine /home/devengine/api; do
+      if [ -d "$dir" ]; then
+        rules=$(getfacl --absolute-names --skip-base "$dir")
+        if [ -n "$rules" ]; then
+          setfacl --remove-all --remove-default "$dir"
+          echo cleared
+        fi
+      fi
+    done
+  register: cloud_development_acl
+  changed_when: "'cleared' in cloud_development_acl.stdout"
+
 - name: Prepare engine and budget directories
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -98,6 +113,7 @@
     owner: "{{ item.owner | default('root') }}"
     group: "{{ item.owner | default('root') }}"
   loop:
+    - {path: /home/devengine, owner: devengine, mode: "0700"}
     - {path: /home/devengine/api, owner: devengine, mode: "0750"}
     - {path: /home/devengine/.config/systemd/user, owner: devengine}
     - {path: "/etc/systemd/system/user-{{ cloud_development_owner.uid }}.slice.d"}
@@ -177,7 +193,8 @@
         systemctl --user "$@"
     }
     if ! ctl is-enabled --quiet workspace.service; then ctl enable workspace.service; echo enabled; fi
-    if ! ctl is-active --quiet workspace.service || {{ cloud_development_engine.changed | lower }}; then
+    if ! ctl is-active --quiet workspace.service || \
+        {{ (cloud_development_engine.changed or cloud_development_acl.changed) | lower }}; then
       ctl restart workspace.service
       echo started
     fi
