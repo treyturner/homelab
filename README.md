@@ -7,7 +7,7 @@ package metadata. The [runner role](ansible/README.md) can bootstrap per-user en
 dedicated guest without registering runners. An explicit [activation](ansible/README.md#one-ordinary-runner)
 starts one preassigned identity at a time. Ordinary jobs omit the daemon socket.
 Docker jobs require a separate, explicitly opted-in runner for a trusted repository
-or organization. The [lifecycle rehearsal](docs/runner-lifecycle.md)
+or organization, or a fully trusted instance. The [lifecycle rehearsal](docs/runner-lifecycle.md)
 checks offline staging and rotation decisions.
 
 ## Run the checks

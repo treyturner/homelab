@@ -15,9 +15,9 @@ under /var/lib. Each UID receives the same unique 65,536-number interval in
 both subordinate maps. CPU is a percentage of one logical CPU. Memory is in
 MiB. The guest reserves at least one CPU and 1,536 MiB beyond the pool limits.
 This stage accepts one scope per identity and capacity one. Ordinary and
-Docker identities support repository or organization scope. General allocations
-remain repository-only and cannot be activated here. Labels select execution.
-Verify access control separately on the server.
+Docker identities support repository or organization scope. A general allocation
+can activate as a socket-free global runner. A separate Docker allocation can
+also use global scope. Verify access control separately on the server.
 
 Preflight rejects unmanaged installations, package or identity conflicts and
 changes to the approved package manifest. Reconcile manually under a separate
@@ -166,10 +166,16 @@ forgejo_runner_binding:
         generation: 1
 ```
 
-Keep the first qualification fixture repository-scoped. Verify actual task
-assignment, socket mounts and engine identity before a non-publishing build.
+Verify actual task assignment, socket mounts and engine identity on the job.
 Omit `docker_access` for ordinary jobs. Only a separate preallocated Docker
 identity with explicit `docker_access: true` exposes its own rootless socket.
+
+For a trusted shared pool use an instance registration with `scope: global`,
+`owner_id: 0` and `repo_id: 0` per [Forgejo's runner model](https://codeberg.org/forgejo/forgejo/src/tag/v17.0.5/models/actions/runner.go).
+Keep the bootstrap allocations unchanged. Use a distinct registration and
+label for each identity. Any eligible workflow on the instance can request
+the Docker label, even if its repository normally uses a scoped runner.
+Use global scope only when all such workflows are trusted.
 
 For organization scope use an organization registration with `scope: org/example`,
 the verified owner ID and `repo_id: null`. Never widen an installed registration
