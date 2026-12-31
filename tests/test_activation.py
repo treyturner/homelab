@@ -366,3 +366,78 @@ def test_refuse_peer_read_acl_before_adding_target(guest, monkeypatch, inherited
     with pytest.raises(ValueError, match="ACL|unsafe"):
         pilot.activate(guest, None)
     assert not guest.private.parent.with_name("forgejo-runner-alpha-build").exists()
+
+
+def test_memory_migration(guest, monkeypatch, tmp_path):
+    from ansible.module_utils import runner_memory as resize
+    from ansible.module_utils import runner_runtime as runtime
+
+    assert pilot.activate(guest, None)
+    binding = {"target": "alpha-build", "bindings": [BINDING, GLOBAL_BUILD]}
+    guest.params.update(binding=binding, token="y" * 40)
+    assert pilot.activate(guest, None)
+    system = tmp_path / "system"
+    monkeypatch.setattr(runtime, "SYSTEM", system)
+    monkeypatch.setattr(resize, "SYSTEM", system)
+    monkeypatch.setattr(resize, "STATE", pilot.STATE)
+    monkeypatch.setattr(resize, "guest_lock", nullcontext)
+    monkeypatch.setattr(resize, "pilot_ready", pilot.pilot_ready)
+    monkeypatch.setattr(resize, "check_budget", lambda pool: None)
+    plan = pilot.STATE / "plan"
+    plan.write_bytes(pilot.plan_id(POOLS).encode())
+    os.chown(plan, 0, 0)
+    for folder, data in runtime.limits(POOLS[-1]).items():
+        folder.mkdir(parents=True)
+        (folder / "50-homelab.conf").write_bytes(data)
+    unit = system / "user-2203.slice.d" / "50-homelab.conf"
+
+    def baseline(module, run):
+        pools = module.params["pools"]
+        assert plan.read_bytes() == pilot.plan_id(pools).encode()
+        assert unit.read_bytes() == runtime.limits(pools[-1])[unit.parent]
+        return pilot.select(pools, binding)
+
+    monkeypatch.setattr(resize, "baseline", baseline)
+    desired = [*POOLS[:-1], POOLS[-1] | {"memory_mib": 3064}]
+    guest.params.update(pools=desired, previous_memory_mib=2048, payload=None, token=None)
+    guest.check_mode = True
+    receipts = [plan, unit, pilot.STATE / "activation", pilot.STATE / "activation-alpha-build"]
+    prior = [p.read_bytes() for p in receipts]
+    stable = [
+        *pilot.USER_UNITS.glob("*.service"),
+        *tmp_path.rglob("token"),
+        *tmp_path.rglob("config.json"),
+        Path(pilot.RUNNER),
+    ]
+    inodes = [p.stat().st_ino for p in stable]
+    reloads = []
+    plan.write_bytes(prior[0] + b"\n")
+    with pytest.raises(ValueError, match="prior plan"):
+        resize.raise_memory(guest, reloads.append)
+    plan.write_bytes(prior[0])
+    monkeypatch.setattr(resize, "pool_user", lambda *_: "job")
+    with pytest.raises(ValueError, match="busy"):
+        resize.raise_memory(guest, reloads.append)
+    monkeypatch.setattr(resize, "pool_user", lambda *_: "")
+    assert resize.raise_memory(guest, reloads.append)
+    assert not reloads and prior == [p.read_bytes() for p in receipts]
+    guest.check_mode = False
+
+    def fail_once(args):
+        reloads.append(args)
+        if len(reloads) == 1:
+            raise ValueError("reload failed")
+
+    with pytest.raises(ValueError, match="reload failed"):
+        resize.raise_memory(guest, fail_once)
+    assert prior == [p.read_bytes() for p in receipts]
+    assert resize.raise_memory(guest, reloads.append)
+    assert not resize.raise_memory(guest, reloads.append)
+    assert reloads == [["systemctl", "daemon-reload"]] * 3
+    assert [p.stat().st_ino for p in stable] == inodes
+    assert all(data != path.read_bytes() for data, path in zip(prior, receipts, strict=True))
+    assert b"MemoryHigh=2757M" in unit.read_bytes()
+    assert b"MemoryMax=3064M" in unit.read_bytes()
+    guest.params["previous_memory_mib"] = 4096
+    with pytest.raises(ValueError, match="increase"):
+        resize.raise_memory(guest, reloads.append)

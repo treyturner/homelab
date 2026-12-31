@@ -9,9 +9,11 @@ def main():
         argument_spec={
             "operation": {
                 "type": "str",
-                "choices": ["inspect", "qualify", "bootstrap"],
+                "choices": ["inspect", "qualify", "bootstrap", "raise_memory"],
                 "default": "inspect",
             },
+            "binding": {"type": "dict", "no_log": True},
+            "previous_memory_mib": {"type": "int"},
             "checkpoint": {
                 "type": "str",
                 "choices": ["none", "preconfigure", "identities", "engine"],
@@ -25,6 +27,7 @@ def main():
     )
     from ansible.module_utils.runner_bootstrap import apply
     from ansible.module_utils.runner_contract import require
+    from ansible.module_utils.runner_memory import raise_memory
     from ansible.module_utils.runner_packages import apparmor, transaction
     from ansible.module_utils.runner_state import inspect_host
 
@@ -58,7 +61,12 @@ def main():
     changed = False
     applying = False
     try:
-        docker, managed, installed = inspect_host(module)
+        if module.params["operation"] == "raise_memory":
+            applying = not module.check_mode
+            changed = raise_memory(module, run)
+            managed = True
+        else:
+            docker, managed, installed = inspect_host(module)
         if not module.check_mode and module.params["operation"] == "qualify":
             apparmor(run)
             with transaction(run, docker, installed):

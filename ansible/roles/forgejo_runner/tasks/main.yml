@@ -6,7 +6,7 @@
     machine_sha256: "{{ forgejo_runner_machine_sha256 }}"
     pools: "{{ forgejo_runner_pools }}"
     manifest: "{{ lookup('ansible.builtin.file', playbook_dir + '/../docs/candidates.toml', rstrip=false) }}"
-  when: forgejo_runner_action | default('inspect') != 'activate'
+  when: forgejo_runner_action | default('inspect') not in ['activate', 'raise_memory']
 
 - name: Activate one preassigned runner
   when: forgejo_runner_action | default('inspect') == 'activate'
@@ -26,3 +26,15 @@
         credentials: "{{ forgejo_runner_credentials }}"
       no_log: true
       diff: false
+
+- name: Raise the memory budget of an installed runner
+  runner_preflight:
+    operation: raise_memory
+    machine_sha256: "{{ forgejo_runner_machine_sha256 }}"
+    pools: "{{ forgejo_runner_pools }}"
+    binding: "{{ forgejo_runner_binding }}"
+    previous_memory_mib: "{{ forgejo_runner_previous_memory_mib }}"
+    manifest: "{{ lookup('ansible.builtin.file', playbook_dir + '/../docs/candidates.toml', rstrip=false) }}"
+  when: forgejo_runner_action | default('inspect') == 'raise_memory'
+  no_log: true
+  diff: false

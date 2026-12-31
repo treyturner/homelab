@@ -127,6 +127,18 @@ def check_paths(directories, files, *, create, digest):
                 require(path.read_bytes() == data, "activation drift")
 
 
+def receipt(params, candidate):
+    return json.dumps(
+        [
+            params["machine_sha256"],
+            plan_id(params["pools"]),
+            vars(candidate.registration),
+            candidate.revision,
+        ],
+        sort_keys=True,
+    ).encode()
+
+
 def installation(candidates, target, params, *, create=False):
     """Check all installed identities. Only the target may be absent or created."""
     exe = Path(RUNNER)
@@ -174,21 +186,12 @@ def installation(candidates, target, params, *, create=False):
         directories = [(private, 0o750, uid, {"config.json", "token"})]
         if key == primary:
             directories.insert(0, (config, 0o750, uid, {key}))
-        receipt = json.dumps(
-            [
-                params["machine_sha256"],
-                plan_id(params["pools"]),
-                vars(candidate.registration),
-                candidate.revision,
-            ],
-            sort_keys=True,
-        ).encode()
         token = params["token"] if key == target else None
         files = [
             (private / "config.json", 0o640, uid, candidate.config),
             (private / "token", 0o640, uid, token.encode("ascii") if token is not None else None),
             (units[key], 0o644, 0, candidate.unit),
-            (markers[key], 0o600, 0, receipt),
+            (markers[key], 0o600, 0, receipt(params, candidate)),
         ]
         check_paths(directories, files, create=create and key == target, digest=digest)
     return installed
