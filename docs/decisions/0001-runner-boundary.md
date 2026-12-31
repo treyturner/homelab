@@ -8,10 +8,11 @@ unrelated future hosts.
 Each organization needs a Linux identity, subordinate IDs, user manager,
 home, runner credentials and rootless engine. Ordinary jobs get no engine
 access. They can use a database service on a job network. A general pool
-admits only explicitly opted-in repositories.
+uses a dedicated label for opt-in. Global registration makes that label
+available instance-wide, so every eligible workflow must be trusted.
 
-Give trusted Docker builds a separate identity and engine with a narrowly
-scoped registration. A label routes work. It cannot establish authorization.
+Give trusted Docker builds a separate identity and engine with its own
+registration. A label routes work. It cannot establish authorization.
 Socket access can expose that identity's files, credentials, other containers
 and host networking. One concurrent job reduces overlap but leaves persistent
 state. No hostile workloads belong on this shared kernel.

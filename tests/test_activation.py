@@ -201,8 +201,21 @@ ORG_BUILD = BUILD | {
 }
 
 
-@pytest.mark.parametrize("build", [BUILD, ORG_BUILD], ids=["repository", "organization"])
-def test_add_two_then_repeat_without_touching_original(guest, monkeypatch, build):
+GLOBAL = {"scope": "global", "owner_id": 0, "repo_id": 0}
+SHARED = ORDINARY | {
+    "key": "shared",
+    "uid": 2202,
+    "registration": ORDINARY["registration"] | GLOBAL,
+}
+GLOBAL_BUILD = BUILD | {"registration": BUILD["registration"] | GLOBAL}
+
+
+@pytest.mark.parametrize(
+    ("ordinary", "build"),
+    [(ORDINARY, BUILD), (ORDINARY, ORG_BUILD), (SHARED, GLOBAL_BUILD)],
+    ids=["repository", "organization", "global"],
+)
+def test_add_two_then_repeat_without_touching_original(guest, monkeypatch, ordinary, build):
     assert pilot.activate(guest, None)
     original = [
         guest.private / "token",
@@ -221,7 +234,7 @@ def test_add_two_then_repeat_without_touching_original(guest, monkeypatch, build
     monkeypatch.setattr(Path, "read_bytes", no_peer_secret)
     rows = [BINDING]
     for row, token, socket in (
-        (ORDINARY, "b", "-"),
+        (ordinary, "b", "-"),
         (build, "c", "unix:///run/user/2203/docker.sock"),
     ):
         key = row["key"]
@@ -247,7 +260,7 @@ def test_add_two_then_repeat_without_touching_original(guest, monkeypatch, build
     assert before == [(p.stat().st_ino, read(p)) for p in original]
     assert [event for event in guest.events if event[0] == "start"] == [
         ("start", 2200),
-        ("start", 2201),
+        ("start", ordinary["uid"]),
         ("start", 2203),
     ]
     monkeypatch.setattr(Path, "read_bytes", read)
@@ -273,6 +286,38 @@ def test_add_two_then_repeat_without_touching_original(guest, monkeypatch, build
 def test_no_ambiguous_socket_binding(guest, change):
     with pytest.raises(ValueError):
         pilot.select(POOLS, {"target": "alpha-build", "bindings": [BINDING, BUILD | change]})
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"owner_id": 10},
+        {"repo_id": 20},
+        {"repo_id": None},
+        {"owner_id": False},
+        {"repo_id": False},
+        {"runner_id": 0},
+        {"generation": 0},
+    ],
+)
+def test_global_requires_instance_registration(fields):
+    registration = GLOBAL_BUILD["registration"] | fields
+    with pytest.raises(ValueError):
+        pilot.select(POOLS, GLOBAL_BUILD | {"registration": registration})
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        SHARED | {"docker_access": True},
+        GLOBAL_BUILD | {"docker_access": False},
+        BINDING | {"registration": REG | GLOBAL},
+        BUILD | {"registration": BUILD["registration"] | {"owner_id": 0}},
+    ],
+)
+def test_global_does_not_relax_other_bindings(binding):
+    with pytest.raises(ValueError):
+        pilot.select(POOLS, binding)
 
 
 def test_organization_socket_requires_opt_in_and_cannot_rebind_repository(guest):

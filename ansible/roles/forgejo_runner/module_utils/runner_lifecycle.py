@@ -74,13 +74,20 @@ def prepare(pools, connections, cpus, memory_mib, *, primary=None):
         reg, image = connections[key]
         require(type(reg) is Registration and reg.scope == pool["scope"], "wrong scope")
         require(type(reg.origin) is str and not reg.origin.endswith("/"), "noncanonical origin")
-        ids = (reg.owner_id, reg.runner_id, reg.generation)
+        ids = (reg.runner_id, reg.generation)
         require(all(type(n) is int and n > 0 for n in ids), "invalid server identity")
-        require(
-            (reg.scope.startswith("org/") and reg.repo_id is None)
-            or (reg.scope.startswith("repo/") and type(reg.repo_id) is int and reg.repo_id > 0),
-            "wrong repository binding",
-        )
+        if reg.scope == "global":
+            require(
+                all(type(n) is int and n == 0 for n in (reg.owner_id, reg.repo_id)),
+                "wrong global binding",
+            )
+        else:
+            require(type(reg.owner_id) is int and reg.owner_id > 0, "invalid server identity")
+            require(
+                (reg.scope.startswith("org/") and reg.repo_id is None)
+                or (reg.scope.startswith("repo/") and type(reg.repo_id) is int and reg.repo_id > 0),
+                "wrong repository binding",
+            )
         require(reg.uuid not in seen and reg.runner_id not in seen, "duplicate registration")
         config, unit = render(
             pool, image, reg.origin, reg.uuid, secondary=primary is not None and key != primary

@@ -38,7 +38,10 @@ def select(pools, binding):
         require(key in allocations, "unknown allocation")
         source = allocations[key]
         require(
-            source["purpose"] in ("ordinary", "docker")
+            (
+                source["purpose"] in ("ordinary", "docker")
+                or (source["purpose"] == "general" and reg.scope == "global")
+            )
             and row.get("docker_access", False) is (source["purpose"] == "docker")
             and source["label"].startswith("fixture-")
             and type(row["uid"]) is int
