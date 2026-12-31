@@ -240,3 +240,22 @@ activation marker. Inspect ownership and compare against the approved inputs
 privately before separately reviewed cleanup. Preserve peers and any binary
 they use. Never delete the bootstrap
 plan, force a restart, or restore a snapshot with a valid registration.
+
+### Increasing an installed runner's memory
+
+Use the complete private binding inventory. Select the target and change only
+its pool's `memory_mib`. Keep both inventory versions for recovery. Drain that
+target first. Check for conflicting runtime overrides and resolve them
+separately. Set `forgejo_runner_action=raise_memory` and pass the previous
+integer limit as `forgejo_runner_previous_memory_mib`. Run with `--check`
+first, then apply and repeat. The role validates the full guest reserve,
+installed bindings and old plan under the guest lock. It updates the managed
+slice and refreshes the plan and all dependent receipts. No credential
+lookup, service restart, enrollment or bootstrap is involved.
+
+Verify the live slice and unchanged runner processes. On a failed reload or
+verification the role attempts to restore the original files. After an
+interruption keep the target idle and compare the managed slice, plan and
+activation receipts with the saved originals. Restore the matching original
+set and reload systemd before retrying if the files disagree. Never clear
+the plan or receipts to bypass a refusal.
