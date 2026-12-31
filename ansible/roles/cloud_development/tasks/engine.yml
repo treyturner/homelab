@@ -93,11 +93,16 @@
 - name: Keep inherited host ACLs off the dedicated home and its future sockets
   ansible.builtin.shell: |
     set -eu
+    cd /home/devengine
+    for path in /home/devengine api .config .config/systemd .config/systemd/user \
+        .config/systemd/user/workspace.service; do
+      test ! -L "$path"
+    done
     for dir in /home/devengine /home/devengine/api; do
       if [ -d "$dir" ]; then
         rules=$(getfacl --absolute-names --skip-base "$dir")
         if [ -n "$rules" ]; then
-          setfacl --remove-all --remove-default "$dir"
+          runuser -u devengine -- setfacl --remove-all --remove-default "$dir"
           echo cleared
         fi
       fi
@@ -108,6 +113,7 @@
 - name: Prepare engine and budget directories
   ansible.builtin.file:
     path: "{{ item.path }}"
+    follow: false
     state: directory
     mode: "{{ item.mode | default('0755') }}"
     owner: "{{ item.owner | default('root') }}"
