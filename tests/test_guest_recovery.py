@@ -149,3 +149,22 @@ def test_incomplete_or_inconsistent_receipts(index, change):
     rows[index] = replace(rows[index], **change)
     with pytest.raises(ValueError):
         check(plan, rows, watch)
+
+
+@pytest.mark.parametrize(
+    "residue",
+    [
+        "etc/forgejo-runner-beta",
+        "etc/systemd/user/forgejo-runner-beta.service",
+        "state/activation-beta",
+    ],
+)
+def test_bootstrap_refuses_secondary_residue(tmp_path, monkeypatch, residue):
+    monkeypatch.setattr(runner_state, "ETC", tmp_path / "etc")
+    monkeypatch.setattr(runner_state, "STATE", tmp_path / "state")
+    monkeypatch.setattr(runner_state, "inspect_base", lambda _: pytest.fail("continued bootstrap"))
+    path = tmp_path / residue
+    path.parent.mkdir(parents=True)
+    path.symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="existing runner state"):
+        runner_state.inspect_host(None)

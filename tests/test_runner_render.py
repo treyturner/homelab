@@ -80,7 +80,7 @@ def test_scoped_render(pool):
         ("uid", "2200"),
         ("label", "fixture-alpha:host"),
         ("scope", "global"),
-        ("purpose", "docker"),
+        ("purpose", "general"),
         ("options", "--privileged"),
     ],
 )

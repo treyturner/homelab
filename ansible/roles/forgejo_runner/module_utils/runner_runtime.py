@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from ansible.module_utils.runner_contract import SIZE, check_ranges, identity, require
 from ansible.module_utils.runner_packages import approved, install_file, safe_file
-from ansible.module_utils.runner_render import CONFIG_ROOT, RUNNER
+from ansible.module_utils.runner_render import RUNNER, config_dir
 from ansible.module_utils.runner_state import STATE
 
 SYSTEM = Path("/etc/systemd/system")
@@ -407,7 +407,7 @@ def pilot_environment(run, pool):
         )
 
 
-def pilot_unit(run, pool, *, active, enabled=True):
+def pilot_unit(run, pool, *, active, enabled=True, secondary=False):
     key = pool["key"]
     unit = f"forgejo-runner-{key}.service"
     path = USER_UNITS / unit
@@ -420,7 +420,7 @@ def pilot_unit(run, pool, *, active, enabled=True):
         line.split("=", 1)
         for line in pilotctl(run, pool, "show", "--all", "-p", fields, unit).splitlines()
     )
-    command = f"{RUNNER} --config {CONFIG_ROOT}/{key}/config.json daemon"
+    command = f"{RUNNER} --config {config_dir(key, secondary)}/config.json daemon"
     require(
         values.get("FragmentPath") == str(path)
         and values.get("DropInPaths") == ""
@@ -452,7 +452,7 @@ def pilot_unit(run, pool, *, active, enabled=True):
     return unit
 
 
-def pilot_ready(run, pool, installed):
+def pilot_ready(run, pool, installed, *, secondary=False):
     """Check the existing engine and runner state without installing or repairing anything."""
     engine(run, pool, complete=True, readonly=True)
     pilot_environment(run, pool)
@@ -461,7 +461,7 @@ def pilot_ready(run, pool, installed):
         for check in ("-e", "-L"):
             pool_user(run, pool, "timeout", "5s", "test", "!", check, f"{home}/{name}")
     if installed:
-        pilot_unit(run, pool, active=True)
+        pilot_unit(run, pool, secondary=secondary, active=True)
         return
     unit = f"forgejo-runner-{pool['key']}.service"
     require(not os.path.lexists(USER_UNITS / unit), "existing pilot unit")
@@ -483,16 +483,16 @@ def pilot_ready(run, pool, installed):
     )
 
 
-def start_pilot(run, pool):
+def start_pilot(run, pool, *, secondary=False):
     """Verify a fresh process before enabling persistence. Never used on repeat."""
     pilotctl(run, pool, "daemon-reload")
     pilot_environment(run, pool)
-    unit = pilot_unit(run, pool, active=False, enabled=False)
+    unit = pilot_unit(run, pool, secondary=secondary, active=False, enabled=False)
     try:
         pilotctl(run, pool, "start", unit)
-        pilot_unit(run, pool, active=True, enabled=False)
+        pilot_unit(run, pool, secondary=secondary, active=True, enabled=False)
         pilotctl(run, pool, "enable", unit)
-        pilot_unit(run, pool, active=True)
+        pilot_unit(run, pool, secondary=secondary, active=True)
     except OSError, ValueError:
         failed = False
         for action in ("disable", "stop"):
@@ -502,5 +502,5 @@ def start_pilot(run, pool):
                 failed = True
         if failed:
             raise ValueError("pilot activation failed; verify disable and stop manually") from None
-        pilot_unit(run, pool, active=False, enabled=False)
+        pilot_unit(run, pool, secondary=secondary, active=False, enabled=False)
         raise

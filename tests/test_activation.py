@@ -15,6 +15,7 @@ ansible.module_utils.__path__.append(
     str(Path("ansible/roles/forgejo_runner/module_utils").resolve())
 )
 from ansible.module_utils import runner_activation as pilot  # noqa: E402
+from ansible.module_utils import runner_render  # noqa: E402
 
 POOLS = yaml.safe_load(Path("examples/pools.yml").read_text())["forgejo_runner_pools"]
 REG = {
@@ -42,12 +43,14 @@ BINDING = {
         {"key": "shared", "uid": 2202},
         {"key": "alpha-build", "uid": 2203},
         {"label": "fixture-alpha"},
-        {"registration": REG | {"scope": "org/example", "repo_id": None}},
+        {"registration": REG | {"scope": "org/example"}},
+        {"docker_access": True},
+        {"docker_access": 0},
         {"registration": REG | {"generation": 2}},
         {"capacity": 2},
     ],
 )
-def test_only_one_explicit_ordinary_allocation(change):
+def test_invalid_allocation(change):
     with pytest.raises(ValueError):
         pilot.select(POOLS, BINDING | change)
 
@@ -65,7 +68,7 @@ def guest(tmp_path, monkeypatch):
         (tmp_path / path).mkdir(parents=True)
     monkeypatch.setattr(pilot, "STATE", tmp_path / "state")
     monkeypatch.setattr(pilot, "USER_UNITS", tmp_path / "etc/systemd/user")
-    monkeypatch.setattr(pilot, "CONFIG_ROOT", str(tmp_path / "etc/forgejo-runner"))
+    monkeypatch.setattr(runner_render, "CONFIG_ROOT", str(tmp_path / "etc/forgejo-runner"))
     monkeypatch.setattr(pilot, "RUNNER", str(tmp_path / "opt/forgejo-runner/13.3.0/forgejo-runner"))
     # Keep real modes, links and contents. Model chown only under the scratch root.
     owners = {}
@@ -93,9 +96,11 @@ def guest(tmp_path, monkeypatch):
     monkeypatch.setattr(pilot, "baseline", lambda m, _: pilot.select(POOLS, m.params["binding"]))
     events = []
     monkeypatch.setattr(
-        pilot, "pilot_ready", lambda _, p, active: events.append((p["uid"], active))
+        pilot, "pilot_ready", lambda _, p, active, *, secondary: events.append((p["uid"], active))
     )
-    monkeypatch.setattr(pilot, "start_pilot", lambda _, p: events.append(("start", p["uid"])))
+    monkeypatch.setattr(
+        pilot, "start_pilot", lambda _, p, *, secondary: events.append(("start", p["uid"]))
+    )
     payload = tmp_path / "payload"
     payload.write_bytes(b"fixture")
     digest = hashlib.sha256(payload.read_bytes()).hexdigest()
@@ -110,7 +115,7 @@ def guest(tmp_path, monkeypatch):
             token="x" * 40,
             payload=str(payload),
         ),
-        private=Path(pilot.CONFIG_ROOT) / "alpha",
+        private=Path(runner_render.CONFIG_ROOT) / "alpha",
     )
 
 
@@ -143,7 +148,7 @@ def test_corrupt_transfer_fails_before_staging(guest):
     guest.payload.write_bytes(b"other")
     with pytest.raises(ValueError, match="digest"):
         pilot.activate(guest, None)
-    assert not Path(pilot.CONFIG_ROOT).exists()
+    assert not Path(runner_render.CONFIG_ROOT).exists()
     assert not Path(pilot.RUNNER).parent.exists()
 
 
@@ -167,3 +172,152 @@ def test_no_repair_or_rebinding(guest, drift):
     with pytest.raises((ValueError, OSError)):
         pilot.activate(guest, None)
     assert guest.events == [(2200, False), ("start", 2200)]
+
+
+ORDINARY = BINDING | {
+    "key": "beta",
+    "uid": 2201,
+    "label": "ci-other",
+    "registration": REG
+    | {
+        "owner_id": 11,
+        "repo_id": None,
+        "scope": "org/other",
+        "runner_id": 31,
+        "uuid": "22345678-abcd-1234-abcd-123456789abc",
+    },
+}
+BUILD = BINDING | {
+    "key": "alpha-build",
+    "uid": 2203,
+    "label": "ci-build",
+    "docker_access": True,
+    "registration": REG | {"runner_id": 32, "uuid": "32345678-abcd-1234-abcd-123456789abc"},
+}
+
+
+ORG_BUILD = BUILD | {
+    "registration": BUILD["registration"] | {"scope": "org/example", "repo_id": None}
+}
+
+
+@pytest.mark.parametrize("build", [BUILD, ORG_BUILD], ids=["repository", "organization"])
+def test_add_two_then_repeat_without_touching_original(guest, monkeypatch, build):
+    assert pilot.activate(guest, None)
+    original = [
+        guest.private / "token",
+        guest.private / "config.json",
+        pilot.STATE / "activation",
+        pilot.USER_UNITS / "forgejo-runner-alpha.service",
+        Path(pilot.RUNNER),
+    ]
+    before = [(p.stat().st_ino, p.read_bytes()) for p in original]
+    read = Path.read_bytes
+
+    def no_peer_secret(path):
+        assert path != original[0]
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", no_peer_secret)
+    rows = [BINDING]
+    for row, token, socket in (
+        (ORDINARY, "b", "-"),
+        (build, "c", "unix:///run/user/2203/docker.sock"),
+    ):
+        key = row["key"]
+        rows.append(row)
+        guest.params.update(binding={"target": key, "bindings": rows}, token=token * 40)
+        assert not pilot.activate(
+            SimpleNamespace(params=guest.params | {"token": None, "payload": None}), None
+        )
+        assert pilot.activate(guest, None)
+        assert not pilot.activate(guest, None)
+        private = guest.private.parent.with_name("forgejo-runner-" + key)
+        assert private.stat().st_gid == row["uid"]
+        assert private.stat().st_mode & 0o777 == 0o750
+        assert (private / "token").stat().st_gid == row["uid"]
+        assert (private / "token").read_text() == token * 40
+        config = json.loads((private / "config.json").read_bytes())
+        assert config["container"]["docker_host"] == socket
+        assert not config["container"]["privileged"]
+        assert list(config["server"]["connections"]) == [key]
+        unit = (pilot.USER_UNITS / f"forgejo-runner-{key}.service").read_text()
+        assert f"LoadCredential=token:{private}/token" in unit
+        assert f"--config {private}/config.json daemon" in unit
+    assert before == [(p.stat().st_ino, read(p)) for p in original]
+    assert [event for event in guest.events if event[0] == "start"] == [
+        ("start", 2200),
+        ("start", 2201),
+        ("start", 2203),
+    ]
+    monkeypatch.setattr(Path, "read_bytes", read)
+    guest.params.update(binding={"target": "alpha", "bindings": rows}, token="x" * 40)
+    assert not pilot.activate(guest, None)
+    guest.params.update(binding=BINDING)
+    with pytest.raises(ValueError, match="conflicting"):
+        pilot.activate(guest, None)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"label": BINDING["label"]},
+        {"uid": 2200},
+        {"docker_access": 1},
+        {"registration": BUILD["registration"] | {"scope": "org/example"}},
+        {"registration": BUILD["registration"] | {"repo_id": None}},
+        {"registration": BUILD["registration"] | {"uuid": REG["uuid"]}},
+        {"registration": BUILD["registration"] | {"runner_id": REG["runner_id"]}},
+    ],
+)
+def test_no_ambiguous_socket_binding(guest, change):
+    with pytest.raises(ValueError):
+        pilot.select(POOLS, {"target": "alpha-build", "bindings": [BINDING, BUILD | change]})
+
+
+def test_organization_socket_requires_opt_in_and_cannot_rebind_repository(guest):
+    with pytest.raises(ValueError):
+        pilot.select(POOLS, ORG_BUILD | {"docker_access": False})
+    guest.params.update(binding=BUILD)
+    assert pilot.activate(guest, None)
+    guest.params.update(binding=ORG_BUILD)
+    with pytest.raises(ValueError, match="activation drift"):
+        pilot.activate(guest, None)
+    assert guest.events == [(2203, False), ("start", 2203)]
+
+
+@pytest.mark.parametrize("fault", ["reorder", "peer", "alias", "foreign", "partial", "missing"])
+def test_refuse_conflict_before_second_activation(guest, fault):
+    assert pilot.activate(guest, None)
+    rows = [BINDING, BUILD]
+    if fault == "reorder":
+        rows.reverse()
+    elif fault == "peer":
+        (guest.private / "config.json").write_bytes(b"{}")
+    elif fault == "alias":
+        guest.private.parent.with_name("forgejo-runner-alpha-build").symlink_to(guest.private)
+    elif fault == "foreign":
+        (pilot.USER_UNITS / "forgejo-runner-foreign.service").touch()
+    elif fault == "partial":
+        (pilot.STATE / "activation-alpha-build").touch()
+    else:
+        rows.append(ORDINARY)
+    guest.params.update(binding={"target": "alpha-build", "bindings": rows}, token="c" * 40)
+    with pytest.raises((ValueError, OSError)):
+        pilot.activate(guest, None)
+    assert guest.events == [(2200, False), ("start", 2200)]
+    assert not (pilot.USER_UNITS / "forgejo-runner-alpha-build.service").exists()
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+def test_refuse_peer_read_acl_before_adding_target(guest, monkeypatch, inherited):
+    assert pilot.activate(guest, None)
+    guest.params.update(
+        binding={"target": "alpha-build", "bindings": [BINDING, BUILD]}, token="c" * 40
+    )
+    path = guest.private.parent.parent if inherited else guest.private / "token"
+    acl = "system.posix_acl_default" if inherited else "system.posix_acl_access"
+    monkeypatch.setattr(os, "listxattr", lambda item: [acl] if item == path else [])
+    with pytest.raises(ValueError, match="ACL|unsafe"):
+        pilot.activate(guest, None)
+    assert not guest.private.parent.with_name("forgejo-runner-alpha-build").exists()
