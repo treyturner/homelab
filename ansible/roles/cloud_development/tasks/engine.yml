@@ -1,0 +1,219 @@
+---
+- name: Install engine prerequisites and user session support
+  ansible.builtin.apt:
+    name: [acl, uidmap, dbus-user-session, slirp4netns, ca-certificates, nftables]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure Docker stable on clean hosts
+  block:
+    - name: Fetch reviewed Docker signing key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        checksum: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+        mode: "0644"
+
+    - name: Use the signed Ubuntu repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/docker.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://download.docker.com/linux/ubuntu
+          Suites: resolute
+          Components: stable
+          Architectures: amd64
+          Signed-By: /etc/apt/keyrings/docker.asc
+      register: cloud_development_repository
+
+- name: Use the reviewed CE set from the shared package manifest
+  ansible.builtin.apt:
+    name: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../docs/candidates.toml')
+      | development_packages }}
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ 0 if cloud_development_repository.changed | default(false) else 3600 }}"
+    fail_on_autoremove: true
+
+- name: Run the control engine
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Reject conflicting identities and existing foreign Compose resources
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if getent passwd devengine >/dev/null; then
+      test "$(getent passwd devengine | cut -d: -f6,7)" = /home/devengine:/usr/sbin/nologin
+      test -f "{{ cloud_development_root }}/.managed"
+    fi
+    if [ ! -f "{{ cloud_development_root }}/.managed" ]; then
+      test ! -e /home/devengine
+      test ! -e "{{ cloud_development_root }}/compose.yml"
+      test -z "$(docker ps -aq --filter label=com.docker.compose.project=development)"
+      test -z "$(docker volume ls -q --filter label=com.docker.compose.project=development)"
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Reserve the application directory
+  ansible.builtin.file:
+    path: "{{ cloud_development_root }}"
+    state: directory
+    mode: "0700"
+
+- name: Record role ownership
+  ansible.builtin.copy:
+    dest: "{{ cloud_development_root }}/.managed"
+    content: cloud_development
+    mode: "0600"
+
+- name: Create dedicated unprivileged engine owner
+  ansible.builtin.user:
+    name: devengine
+    create_home: true
+    home: /home/devengine
+    shell: /usr/sbin/nologin
+  register: cloud_development_owner
+
+- name: Check the engine owner and subordinate ID allocations
+  ansible.builtin.shell: |
+    set -eu
+    test "$(id -Gn devengine)" = devengine
+    for file in /etc/subuid /etc/subgid; do
+      awk -F: '$1 == "devengine" && $3 >= 65536 {ok=1} END {exit !ok}' "$file"
+    done
+  changed_when: false
+
+- name: Keep inherited host ACLs off the dedicated home and its future sockets
+  ansible.builtin.shell: |
+    set -eu
+    cd /home/devengine
+    for path in /home/devengine api .config .config/systemd .config/systemd/user \
+        .config/systemd/user/workspace.service; do
+      test ! -L "$path"
+    done
+    for dir in /home/devengine /home/devengine/api; do
+      if [ -d "$dir" ]; then
+        rules=$(getfacl --absolute-names --skip-base "$dir")
+        if [ -n "$rules" ]; then
+          runuser -u devengine -- setfacl --remove-all --remove-default "$dir"
+          echo cleared
+        fi
+      fi
+    done
+  register: cloud_development_acl
+  changed_when: "'cleared' in cloud_development_acl.stdout"
+
+- name: Prepare engine and budget directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    follow: false
+    state: directory
+    mode: "{{ item.mode | default('0755') }}"
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.owner | default('root') }}"
+  loop:
+    - {path: /home/devengine, owner: devengine, mode: "0700"}
+    - {path: /home/devengine/api, owner: devengine, mode: "0750"}
+    - {path: /home/devengine/.config/systemd/user, owner: devengine}
+    - {path: "/etc/systemd/system/user-{{ cloud_development_owner.uid }}.slice.d"}
+    - {path: "/etc/systemd/system/user@{{ cloud_development_owner.uid }}.service.d"}
+
+- name: Install workspace delegation and limits
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - dest: "/etc/systemd/system/user-{{ cloud_development_owner.uid }}.slice.d/limits.conf"
+      content: |
+        [Slice]
+        MemoryMax=4G
+        CPUQuota=300%
+    - dest: "/etc/systemd/system/user@{{ cloud_development_owner.uid }}.service.d/delegate.conf"
+      content: |
+        [Unit]
+        Requires=development-filter.service
+        After=development-filter.service
+        [Service]
+        Delegate=yes
+
+- name: Install workspace-only egress policy
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [development-filter.service, development.nft]
+  register: cloud_development_filter
+
+- name: Protect private networks before engine startup
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    name: development-filter
+    enabled: true
+    state: "{{ 'restarted' if cloud_development_filter.changed else 'started' }}"
+
+- name: Confirm the workspace filter is loaded
+  ansible.builtin.command: nft list table inet devengine
+  register: cloud_development_rules
+  changed_when: false
+  failed_when: >-
+    cloud_development_rules.rc != 0 or '169.254.0.0/16' not in cloud_development_rules.stdout
+
+- name: Enable unattended user manager
+  ansible.builtin.command:
+    cmd: loginctl enable-linger devengine
+    creates: /var/lib/systemd/linger/devengine
+
+- name: Start user manager
+  ansible.builtin.systemd_service:
+    name: "user@{{ cloud_development_owner.uid }}.service"
+    state: started
+
+- name: Install workspace engine unit
+  ansible.builtin.copy:
+    src: workspace.service
+    dest: /home/devengine/.config/systemd/user/workspace.service
+    owner: devengine
+    group: devengine
+    mode: "0644"
+  register: cloud_development_engine
+
+- name: Start the rootless workspace engine without an interactive login
+  ansible.builtin.command:
+    argv: [runuser, -u, devengine, --, env, "XDG_RUNTIME_DIR=/run/user/{{ cloud_development_owner.uid }}",
+           systemctl, --user, daemon-reload]
+  changed_when: false
+
+- name: Enable the workspace engine
+  ansible.builtin.shell: |
+    set -eu
+    ctl() {
+      runuser -u devengine -- env XDG_RUNTIME_DIR=/run/user/{{ cloud_development_owner.uid }} \
+        systemctl --user "$@"
+    }
+    if ! ctl is-enabled --quiet workspace.service; then ctl enable workspace.service; echo enabled; fi
+    if ! ctl is-active --quiet workspace.service || \
+        {{ (cloud_development_engine.changed or cloud_development_acl.changed) | lower }}; then
+      ctl restart workspace.service
+      echo started
+    fi
+  register: cloud_development_started
+  changed_when: cloud_development_started.stdout != ''
+
+- name: Verify the delegated rootless engine
+  ansible.builtin.command: docker -H unix:///home/devengine/api/docker.sock info
+  changed_when: false
+  register: cloud_development_info
+  retries: 12
+  delay: 2
+  until:
+    - cloud_development_info.rc == 0
+    - "'rootless' in cloud_development_info.stdout"
+    - "'Cgroup Driver: systemd' in cloud_development_info.stdout"

@@ -1,0 +1,7 @@
+---
+- name: Install independent cloud development
+  hosts: development
+  become: true
+  gather_facts: true
+  roles:
+    - cloud_development

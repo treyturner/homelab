@@ -19,7 +19,7 @@ def validate_workflow(text: str) -> None:
     assert set(workflow["jobs"]) == {"verify"}
     job = workflow["jobs"]["verify"]
     assert set(job) == {"runs-on", "timeout-minutes", "steps"}
-    assert job["runs-on"] == "ubuntu-24.04"
+    assert job["runs-on"] == "ubuntu-26.04"
     assert 0 < int(job["timeout-minutes"]) <= 15
     checkout, setup, verify = job["steps"]
     for step, name in [(checkout, "actions/checkout"), (setup, "astral-sh/setup-uv")]:
@@ -37,6 +37,7 @@ def validate_workflow(text: str) -> None:
         'test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"',
         'echo "Testing $EXPECTED_SHA"',
         "make check",
+        "bash tools/development-smoke.sh",
     ]
 
 
@@ -51,7 +52,7 @@ def test_hosted_only():
 @pytest.mark.parametrize(
     ("original", "unsafe"),
     [
-        ("ubuntu-24.04", "self-hosted"),
+        ("ubuntu-26.04", "self-hosted"),
         ("pull_request:", "pull_request_target:"),
         ("contents: read", "contents: write"),
         ("actions/checkout@", "actions/checkout@main #"),
