@@ -95,19 +95,6 @@ class ActionModule(ActionBase):
             if args.keys() != INPUTS | {"bundle", "credentials"}:
                 raise ValueError("unexpected activation arguments")
             base = {key: args[key] for key in INPUTS}
-            binding = base["binding"]
-            if not isinstance(binding, dict) or binding.keys() != {
-                "key",
-                "uid",
-                "label",
-                "image",
-                "registration",
-            }:
-                raise ValueError("invalid activation binding")
-            if not isinstance(binding["registration"], dict):
-                raise ValueError("invalid activation registration")
-            base["binding"] = binding = dict(binding)
-            binding["registration"] = dict(binding["registration"])
             bundle, credentials = (Path(args[key]) for key in ("bundle", "credentials"))
             if any(path.anchor != "/" or ".." in path.parts for path in (bundle, credentials)):
                 raise ValueError("absolute controller paths required")
@@ -117,13 +104,14 @@ class ActionModule(ActionBase):
             module_utils.__path__.insert(0, directory)
             try:
                 from ansible.module_utils.runner_artifact import install
-                from ansible.module_utils.runner_lifecycle import Registration, operator_file
+                from ansible.module_utils.runner_lifecycle import bindings, operator_file
                 from ansible.module_utils.runner_render import RUNNER
             finally:
                 module_utils.__path__.remove(directory)
 
             phase = "guest preflight"
-            registration = Registration(**binding["registration"])
+            target, inventory = bindings(base["binding"])
+            _, registration = inventory[target]
             response = self._execute_module("runner_activate", dict(base), task_vars=task_vars)
             if (
                 response.get("failed")

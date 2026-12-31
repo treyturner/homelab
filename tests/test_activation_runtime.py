@@ -52,7 +52,7 @@ class Manager:
         if action == "show-environment":
             return self.environment
         if action == "show":
-            expected = f"{runtime.RUNNER} --config {runtime.CONFIG_ROOT}/alpha/config.json daemon"
+            expected = f"{runtime.RUNNER} --config /etc/forgejo-runner/alpha/config.json daemon"
             fields = {
                 "LoadState": "loaded",
                 "FragmentPath": str(self.root / UNIT),
@@ -225,3 +225,15 @@ def test_read_only_engine_refuses_without_repair(monkeypatch, linger, message):
 
     with pytest.raises(ValueError, match=message):
         runtime.engine(run, POOL, complete=True, readonly=True)
+
+
+def test_secondary_requires_its_own_effective_config(manager):
+    with pytest.raises(ValueError, match="effective"):
+        runtime.start_pilot(manager.run, POOL, secondary=True)
+    assert "start" not in manager.commands
+    command = f"{runtime.RUNNER} --config /etc/forgejo-runner-alpha/config.json daemon"
+    manager.override["ExecStart"] = (
+        f"{{ path={runtime.RUNNER} ; argv[]={command} ; ignore_errors=no }}"
+    )
+    runtime.start_pilot(manager.run, POOL, secondary=True)
+    runtime.pilot_ready(manager.run, POOL, installed=True, secondary=True)

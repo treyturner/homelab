@@ -19,6 +19,7 @@ from ansible.module_utils.runner_contract import (
     validate,
 )
 
+ETC = Path("/etc")
 STATE = Path("/var/lib/homelab-runner")
 SOURCE = Path("/etc/apt/sources.list.d/docker.sources")
 KEY = Path("/etc/apt/keyrings/docker.asc")
@@ -71,9 +72,20 @@ def package_inventory(module, pins):
     return installed
 
 
+def activation_paths(etc, state):
+    """Include partial installations and dangling symlinks, even without the binary."""
+    return (
+        set(etc.glob("forgejo-runner*"))
+        | set((etc / "systemd/user").glob("forgejo-runner*"))
+        | set(state.glob("activation*"))
+    )
+
+
 def inspect_host(module):
-    for path in ("/etc/forgejo-runner", "/opt/forgejo-runner", STATE / "activation"):
-        require(not os.path.lexists(path), "existing runner state")
+    require(
+        not activation_paths(ETC, STATE) and not os.path.lexists("/opt/forgejo-runner"),
+        "existing runner state",
+    )
     return inspect_base(module)
 
 

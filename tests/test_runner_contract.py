@@ -40,7 +40,7 @@ IMAGE = "registry.example.invalid/ci@sha256:" + "a" * 64
         ("capacity", 8),
         ("token", "synthetic"),
         ("privileged", True),
-        ("purpose", "docker"),
+        ("purpose", "general"),
         ("socket", "tcp://localhost"),
         ("memory_mib", 10000),
         ("tasks", 0),

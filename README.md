@@ -5,7 +5,9 @@ Its first deployment target is a single Ubuntu VM running Forgejo jobs with
 rootless Docker. The current tree verifies a synthetic example and candidate
 package metadata. The [runner role](ansible/README.md) can bootstrap per-user engines on a
 dedicated guest without registering runners. An explicit [activation](ansible/README.md#one-ordinary-runner)
-can start one preassigned ordinary repository runner. The [lifecycle rehearsal](docs/runner-lifecycle.md)
+starts one preassigned identity at a time. Ordinary jobs omit the daemon socket.
+Docker jobs require a separate, explicitly opted-in runner for a trusted repository
+or organization. The [lifecycle rehearsal](docs/runner-lifecycle.md)
 checks offline staging and rotation decisions.
 
 ## Run the checks

@@ -38,7 +38,12 @@ def https_origin(url):
     return url.rstrip("/") + "/"
 
 
-def render(pool, image, url, uuid):
+def config_dir(key, secondary=False):
+    # The first installation's parent is private to its group. Never widen it.
+    return f"{CONFIG_ROOT}-{key}" if secondary else f"{CONFIG_ROOT}/{key}"
+
+
+def render(pool, image, url, uuid, *, secondary=False):
     """Build a deterministic config and user unit for one preassigned registration."""
     require(type(pool) is dict and pool.keys() == FIELDS, "unsupported or missing pool field")
     cpu = pool["cpu_percent"]
@@ -66,7 +71,7 @@ def render(pool, image, url, uuid):
     key = pool["key"]
     uid = pool["uid"]
     _, home = identity(pool)
-    directory = f"{CONFIG_ROOT}/{key}"
+    directory = config_dir(key, secondary)
     socket = f"/run/user/{uid}/docker.sock"
     docker_host = f"unix://{socket}"
     labels = config["runner"].pop("labels")

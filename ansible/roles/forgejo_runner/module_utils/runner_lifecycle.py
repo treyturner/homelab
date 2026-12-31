@@ -41,7 +41,29 @@ class Candidate:
     unit: bytes = field(repr=False)
 
 
-def prepare(pools, connections, cpus, memory_mib):
+def bindings(request):
+    """Accept an original singleton or an ordered inventory with one explicit target."""
+    require(isinstance(request, dict), "invalid binding")
+    if request.keys() == {"target", "bindings"}:
+        target, rows = request["target"], request["bindings"]
+        require(isinstance(rows, list), "expected binding list")
+    else:
+        target, rows = request.get("key"), [request]
+    result = {}
+    fields = {"key", "uid", "label", "image", "registration"}
+    for row in rows:
+        require(
+            isinstance(row, dict) and row.keys() - {"docker_access"} == fields, "invalid binding"
+        )
+        key = row["key"]
+        require(key not in result, "duplicate binding")
+        registration = Registration(**row["registration"])
+        result[key] = (row, registration)
+    require(target in result, "unknown target")
+    return target, result
+
+
+def prepare(pools, connections, cpus, memory_mib, *, primary=None):
     """Require one explicit connection and image per pool. Never infer scope from a label."""
     validate(pools, cpus, memory_mib)
     require(set(connections) == {p["key"] for p in pools}, "missing or extra connection")
@@ -60,7 +82,9 @@ def prepare(pools, connections, cpus, memory_mib):
             "wrong repository binding",
         )
         require(reg.uuid not in seen and reg.runner_id not in seen, "duplicate registration")
-        config, unit = render(pool, image, reg.origin, reg.uuid)
+        config, unit = render(
+            pool, image, reg.origin, reg.uuid, secondary=primary is not None and key != primary
+        )
         seen.update([reg.uuid, reg.runner_id])
         # Public configuration revision only. Never hash the credential into a report.
         revision = hashlib.sha256(plan_id([pool]).encode() + config + unit).hexdigest()

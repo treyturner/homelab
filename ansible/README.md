@@ -14,10 +14,10 @@ Keys derive a private ci-prefixed account, matching primary group and home
 under /var/lib. Each UID receives the same unique 65,536-number interval in
 both subordinate maps. CPU is a percentage of one logical CPU. Memory is in
 MiB. The guest reserves at least one CPU and 1,536 MiB beyond the pool limits.
-This stage accepts one scope per identity and capacity one. Organization scope
-is limited to ordinary jobs. General and Docker-capable identities require a
-specific repository. Labels select execution. Access control must be verified
-separately on the server.
+This stage accepts one scope per identity and capacity one. Ordinary and
+Docker identities support repository or organization scope. General allocations
+remain repository-only and cannot be activated here. Labels select execution.
+Verify access control separately on the server.
 
 Preflight rejects unmanaged installations, package or identity conflicts and
 changes to the approved package manifest. Reconcile manually under a separate
@@ -110,11 +110,11 @@ operator inspection, guarded repair criteria and offline probe limits.
 
 `activate` is a separate, opt-in operation for a completed guest. It can
 start polling immediately. Obtain [pilot approval](../docs/forgejo-qualification.md)
-first. Verify zero changes on the final bootstrap, including the original
-pool list. Confirm an unused ordinary allocation, independent repository
+first. Before the first activation verify zero changes on the final
+bootstrap, including the original pool list. Confirm an unused ordinary allocation, independent repository
 ownership, exact server-issued registration, a fresh exclusive label, trusted
 writers and no legacy pickup. Complete the offline queue and cancellation
-check before activation. Block other intake throughout.
+check before activation. Block other intake on the new identity throughout.
 
 Keep the original pools and machine pin. Add these variables only to the
 private operator inventory. The following values are synthetic and unusable.
@@ -138,6 +138,57 @@ forgejo_runner_credentials: /example/private-records
 ansible_pipelining: true
 ansible_ssh_args: "-o StrictHostKeyChecking=yes -o ControlPath=none -o RequestTTY=no"
 ```
+
+### Adding another identity
+
+Keep the first binding unchanged. For each addition supply all installed
+bindings and just the one new binding. Select a single target by key. For
+example, move the original mapping above to the private variable
+`original_binding` and use the following for a trusted build repository.
+
+```yaml
+forgejo_runner_binding:
+  target: alpha-build
+  bindings:
+    - "{{ original_binding }}"
+    - key: alpha-build
+      uid: 2203
+      label: ci-build
+      image: example.invalid/build@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      docker_access: true
+      registration:
+        origin: https://forge.example.invalid
+        scope: repo/example/sample
+        owner_id: 10
+        repo_id: 20
+        runner_id: 31
+        uuid: 22345678-abcd-1234-abcd-123456789abc
+        generation: 1
+```
+
+Keep the first qualification fixture repository-scoped. Verify actual task
+assignment, socket mounts and engine identity before a non-publishing build.
+Omit `docker_access` for ordinary jobs. Only a separate preallocated Docker
+identity with explicit `docker_access: true` exposes its own rootless socket.
+
+For organization scope use an organization registration with `scope: org/example`,
+the verified owner ID and `repo_id: null`. Never widen an installed registration
+in place. Scope changes which repositories can route jobs to the identity.
+It does not change the engine. **Every eligible repository, writer and trigger
+must be trusted with that Docker UID.** Its jobs can control the same engine,
+inspect persistent state and read files available to the UID, including its
+credential. Exclude untrusted events. Use repository scope if trust differs
+within an organization. Labels and capacity one cannot isolate engine clients.
+
+The original identity stays first because its parent directory is private
+to its group. Additional identities get separate /etc/forgejo-runner-KEY
+directories and activation-KEY markers. Keep the full list on repeats.
+The role checks installed files and registration metadata for peers but
+does not read their token contents or control their services. Only the target
+needs a controller credential. Verify new registrations and routing separately.
+Do not re-bootstrap an activated guest.
+
+### Running activation
 
 Use the signed bundle and protected UUID record described in [lifecycle
 rehearsal](../docs/runner-lifecycle.md). Use the locked Ansible version,
@@ -174,10 +225,12 @@ The activation marker binds the original plan, target and one generation.
 There is no enrollment, rotation, adoption or package repair. A started PID
 proves neither assignment nor effective permissions.
 
-On refusal or interrupted startup, freeze dispatch, verify whether the unit
+On refusal or interrupted startup, freeze dispatch for the affected target.
+If partially installed, verify whether its unit
 is active or enabled, drain and disable it under operator control, revoke
 the registration and confirm rejection. Account for any temporary transfer,
-the versioned binary, /etc/forgejo-runner tree, user unit, enable links and
+the shared versioned binary, target directory, user unit, enable links and
 activation marker. Inspect ownership and compare against the approved inputs
-privately before separately reviewed cleanup. Never delete the bootstrap
+privately before separately reviewed cleanup. Preserve peers and any binary
+they use. Never delete the bootstrap
 plan, force a restart, or restore a snapshot with a valid registration.

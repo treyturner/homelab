@@ -216,3 +216,25 @@ def test_failed_payload_cleanup_is_static(action, helpers):
         "failed": True,
         "msg": "Runner activation failed during remote payload cleanup.",
     }
+
+
+def test_only_target_registration_resolved(action, helpers):
+    action, _ = action
+    original = action._task.args["binding"]
+    reg = original["registration"] | {
+        "scope": "repo/beta/work",
+        "owner_id": 3,
+        "repo_id": 4,
+        "runner_id": 5,
+        "uuid": "22222222-2222-3333-4444-555555555555",
+    }
+    other = original | {"key": "beta", "uid": 2201, "label": "ci-beta", "registration": reg}
+    action._task.args["binding"] = {"target": "beta", "bindings": [original, other]}
+    action._execute_module.side_effect = [
+        {"changed": False, "ready": True},
+        {"changed": True, "ready": True},
+    ]
+    assert action.run() == {"changed": True}
+    _, resolve = helpers
+    resolve.assert_called_once()
+    assert vars(resolve.call_args.args[1]) == reg

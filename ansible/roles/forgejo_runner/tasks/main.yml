@@ -8,7 +8,7 @@
     manifest: "{{ lookup('ansible.builtin.file', playbook_dir + '/../docs/candidates.toml', rstrip=false) }}"
   when: forgejo_runner_action | default('inspect') != 'activate'
 
-- name: Activate one preassigned ordinary repository runner
+- name: Activate one preassigned runner
   when: forgejo_runner_action | default('inspect') == 'activate'
   block:
     - name: Forbid bootstrap checkpoints during activation

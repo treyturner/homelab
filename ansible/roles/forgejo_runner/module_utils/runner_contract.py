@@ -69,8 +69,8 @@ def validate(pools, cpus, memory_mib):
         org = re.fullmatch("org/" + SLUG, scope)
         repo = re.fullmatch("repo/" + SLUG + "/" + SLUG, scope)
         require(
-            (pool["purpose"] == "ordinary" and (org or repo))
-            or (pool["purpose"] in ("general", "docker") and repo),
+            (pool["purpose"] in ("ordinary", "docker") and (org or repo))
+            or (pool["purpose"] == "general" and repo),
             "unsafe registration scope",
         )
         for key, low, high in (
