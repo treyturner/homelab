@@ -1,0 +1,5 @@
+---
+# Hosted label newer than the pinned actionlint release. The workflow test
+# independently requires this exact GitHub image.
+self-hosted-runner:
+  labels: [ubuntu-26.04]

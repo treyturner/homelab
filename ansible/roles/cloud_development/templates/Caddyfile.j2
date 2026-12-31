@@ -1,0 +1,23 @@
+{% if cloud_development_fixture %}
+http://:8080 {
+    reverse_proxy coder:7080
+}
+{% else %}
+{{ cloud_development_domain }} {
+    redir https://{{ cloud_development_redirect }}/ 308
+}
+coder.{{ cloud_development_domain }} {
+    reverse_proxy coder:7080
+}
+{% for service, app, port in [('omniroute', cloud_development_omni, 20128), ('paperclip', cloud_development_paper, 3100)] %}
+{% if app %}
+{{ service }}.{{ cloud_development_domain }} {
+    @operator remote_ip {{ cloud_development_operator_ip }}
+    handle @operator {
+        reverse_proxy {{ service }}:{{ port }}
+    }
+    respond 403
+}
+{% endif %}
+{% endfor %}
+{% endif %}

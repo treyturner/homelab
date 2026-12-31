@@ -1,0 +1,41 @@
+---
+- name: Require the dedicated Ubuntu target
+  ansible.builtin.assert:
+    that:
+      - ansible_connection | default('ssh') == 'ssh'
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '26.04'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.service_mgr == 'systemd'
+      - cloud_development_root == '/srv/cloud-development'
+      - cloud_development_fixture is boolean
+      - not cloud_development_fixture or ansible_host == '127.0.0.1'
+      - cloud_development_domain is match('^([a-z0-9-]+\.)+[a-z]{2,63}$')
+      - cloud_development_redirect is match('^([a-z0-9-]+\.)+[a-z]{2,63}$')
+      - cloud_development_domain != cloud_development_redirect
+      - >-
+        not cloud_development_fixture or
+        (cloud_development_omni == {} and cloud_development_paper == {})
+
+- name: Require separate deployment secrets
+  ansible.builtin.assert:
+    that:
+      - cloud_development_db_password is match('^[A-Za-z0-9_-]{32,128}$')
+      - cloud_development_admin_password is match('^[A-Za-z0-9_-]{32,128}$')
+      - cloud_development_admin_password != cloud_development_db_password
+  no_log: true
+
+- name: Validate optional app pins and operator access
+  ansible.builtin.assert:
+    that:
+      - item.image is match('^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$')
+      - item.env_file is abs
+      - cloud_development_operator_ip is match('^[0-9.]+$')
+  loop: "{{ [cloud_development_omni, cloud_development_paper] | reject('equalto', {}) }}"
+  no_log: true
+
+- name: Install engine prerequisites
+  ansible.builtin.import_tasks: engine.yml
+
+- name: Provision isolated control plane and workspace
+  ansible.builtin.import_tasks: project.yml

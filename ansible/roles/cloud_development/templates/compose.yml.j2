@@ -1,0 +1,95 @@
+x-base: &base
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: "3"}
+services:
+  db:
+    <<: *base
+    image: {{ cloud_development_container_images.database }}
+    env_file: [database.env]
+    networks: [database]
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-coder.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U coder -d coder"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  coder:
+    <<: *base
+    image: {{ cloud_development_container_images.coder }}
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [database, control]
+    group_add: ["{{ cloud_development_owner.group }}"]
+    env_file: [coder.env]
+    volumes:
+      - /home/devengine/api:/workspace-api:ro
+  edge:
+    <<: *base
+    image: {{ cloud_development_container_images.caddy }}
+    labels:
+      org.homelab.config: "{{ lookup('ansible.builtin.template', 'Caddyfile.j2') | hash('sha256') }}"
+    networks: [control{% if cloud_development_omni %}, router{% endif %}{% if cloud_development_paper %}, board{% endif %}]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy-config:/config
+{% if cloud_development_fixture %}
+    ports: ["192.0.2.78:7080:8080"]
+{% else %}
+    ports: ["80:80", "443:443"]
+{% endif %}
+{% if cloud_development_omni %}
+  omniroute:
+    <<: *base
+    image: {{ cloud_development_omni.image }}
+    mem_limit: 1g
+    env_file: [omni.env]
+    environment:
+      DATA_DIR: /app/data
+      REQUIRE_API_KEY: "true"
+      AUTH_COOKIE_SECURE: "true"
+      NEXT_PUBLIC_BASE_URL: https://omniroute.{{ cloud_development_domain }}
+    networks: [router]
+    volumes: [router-data:/app/data]
+{% endif %}
+{% if cloud_development_paper %}
+  paperclip:
+    <<: *base
+    image: {{ cloud_development_paper.image }}
+    mem_limit: 1g
+    stop_grace_period: 90s
+    env_file: [paper.env]
+    environment:
+      HOST: 0.0.0.0
+      PAPERCLIP_HOME: /paperclip
+      PAPERCLIP_DEPLOYMENT_MODE: authenticated
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+      PAPERCLIP_PUBLIC_URL: https://paperclip.{{ cloud_development_domain }}
+      PAPERCLIP_ALLOWED_HOSTNAMES: paperclip.{{ cloud_development_domain }}
+    networks: [board]
+    volumes: [board-data:/paperclip]
+{% endif %}
+networks:
+  database: {internal: true}
+  control: {}
+{% if cloud_development_omni %}
+  router: {}
+{% endif %}
+{% if cloud_development_paper %}
+  board: {}
+{% endif %}
+volumes:
+  pg: {}
+  certificates: {}
+  caddy-config: {}
+{% if cloud_development_omni %}
+  router-data: {}
+{% endif %}
+{% if cloud_development_paper %}
+  board-data: {}
+{% endif %}

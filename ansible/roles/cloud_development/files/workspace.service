@@ -1,0 +1,16 @@
+[Unit]
+Description=Dedicated rootless workspace engine
+After=network.target
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/usr/bin/dockerd-rootless.sh --host=unix:///home/devengine/api/docker.sock --group=0
+Delegate=yes
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStartSec=90
+
+[Install]
+WantedBy=default.target

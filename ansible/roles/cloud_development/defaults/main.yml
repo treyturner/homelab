@@ -1,0 +1,12 @@
+---
+cloud_development_fixture: false
+cloud_development_root: /srv/cloud-development
+cloud_development_omni: {}
+cloud_development_paper: {}
+cloud_development_container_images:
+  coder: ghcr.io/coder/coder@sha256:175abc3dde31fdfa258069c30c23b168a02add283cac732bcefda58a0519a0ef
+  caddy: caddy@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b
+  database: postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+cloud_development_url: >-
+  {{ 'http://192.0.2.78:7080' if cloud_development_fixture
+     else 'https://coder.' ~ cloud_development_domain }}

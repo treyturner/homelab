@@ -22,8 +22,8 @@ lint: setup
 	ruff format --check tools tests ansible
 	yamllint .github ansible examples tests/playbooks .yamllint.yml
 	actionlint .github/workflows/verify.yml
-	shellcheck examples/webhost/direct-deploy.sh
-	ansible-lint --offline $(PLAY) ansible/runner.yml ansible/webhost.yml
+	shellcheck examples/webhost/direct-deploy.sh tools/development-smoke.sh
+	ansible-lint --offline $(PLAY) ansible/runner.yml ansible/webhost.yml ansible/development.yml
 	ansible-playbook --syntax-check -i $(INVENTORY) $(PLAY)
 
 test: setup

@@ -1,0 +1,11 @@
+[Unit]
+Description=Constrain workspace engine outbound traffic
+Before=user@{{ cloud_development_owner.uid }}.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/systemd/system/development.nft
+
+[Install]
+WantedBy=multi-user.target

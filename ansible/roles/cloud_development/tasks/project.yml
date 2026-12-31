@@ -1,0 +1,87 @@
+---
+- name: Prepare separate build context
+  ansible.builtin.file:
+    path: "{{ cloud_development_root }}/workspace"
+    state: directory
+    mode: "0700"
+
+- name: Initialize a separate non-superuser database owner
+  ansible.builtin.copy:
+    src: init.sql
+    dest: "{{ cloud_development_root }}/init.sql"
+    mode: "0644"
+
+- name: Copy only the reviewed Dockerfile to the build context
+  ansible.builtin.copy:
+    src: workspace.Dockerfile
+    dest: "{{ cloud_development_root }}/workspace/Dockerfile"
+    mode: "0600"
+  register: cloud_development_recipe
+
+- name: Build the workspace locally on the dedicated daemon when absent
+  ansible.builtin.shell: |
+    set -eu
+    image="development-workspace:{{ cloud_development_recipe.checksum }}"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      docker build -t "$image" .
+      echo assembled
+    fi
+  args:
+    chdir: "{{ cloud_development_root }}/workspace"
+  environment:
+    DOCKER_HOST: unix:///home/devengine/api/docker.sock
+  register: cloud_development_build
+  changed_when: "'assembled' in cloud_development_build.stdout"
+
+- name: Record the template image input
+  ansible.builtin.copy:
+    dest: "{{ cloud_development_root }}/image"
+    content: "development-workspace:{{ cloud_development_recipe.checksum }}"
+    mode: "0644"
+
+- name: Install an optional service's protected environment
+  ansible.builtin.copy:
+    src: "{{ item.value.env_file }}"
+    dest: "{{ cloud_development_root }}/{{ item.key }}.env"
+    mode: "0600"
+  loop: >-
+    {{ {'omni': cloud_development_omni, 'paper': cloud_development_paper}
+       | dict2items | rejectattr('value', 'equalto', {}) }}
+  no_log: true
+  diff: false
+
+- name: Render private project configuration
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ cloud_development_root }}/{{ item }}"
+    mode: "0600"
+  loop: [database.env, coder.env, Caddyfile, compose.yml]
+  no_log: true
+  diff: false
+
+- name: Start selected services and wait for the database
+  ansible.builtin.command:
+    cmd: docker compose -p development -f compose.yml up --remove-orphans --wait --wait-timeout 120 -d
+    chdir: "{{ cloud_development_root }}"
+  register: cloud_development_compose
+  changed_when: >-
+    cloud_development_compose.stderr is search('Started|Created|Removed')
+
+- name: Verify the provisioner can reach only its assigned engine socket
+  ansible.builtin.command:
+    cmd: >-
+      docker compose -p development -f compose.yml exec -T coder
+      sh -c 'test -S /workspace-api/docker.sock && test -w /workspace-api/docker.sock
+      && test ! -e /var/run/docker.sock'
+    chdir: "{{ cloud_development_root }}"
+  changed_when: false
+
+- name: Verify Coder through the web entry point
+  ansible.builtin.uri:
+    url: "{{ cloud_development_url }}/healthz"
+    use_proxy: false
+    status_code: 200
+  register: cloud_development_check
+  until: cloud_development_check.status == 200
+  retries: 30
+  delay: 2

@@ -16,6 +16,11 @@ The [web host playbook](docs/webhost.md) stages one release-managed application,
 additional static sites and optional containerized telemetry. Use the synthetic
 example for orientation. Keep real inventories, release kits and keys private.
 
+## Cloud development
+
+The [development playbook](docs/development.md) installs a standalone Coder host
+with rootless workspaces and optional OmniRoute and Paperclip services.
+
 ## Run the checks
 
 On Linux x86-64, install Git, GNU Make, Bash and [uv 0.13.9](https://github.com/astral-sh/uv/releases/tag/0.13.9).
