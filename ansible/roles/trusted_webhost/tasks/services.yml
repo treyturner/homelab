@@ -1,0 +1,47 @@
+---
+- name: Confirm installed helper protocol and pinned runtime
+  ansible.builtin.command: "{{ item.command }}"
+  changed_when: false
+  register: trusted_webhost_probe
+  failed_when: >-
+    trusted_webhost_probe.rc != 0 or
+    not trusted_webhost_probe.stdout.startswith(item.expected)
+  loop:
+    - command: "/usr/local/bin/{{ trusted_webhost_app.name }}-deploy --version"
+      expected: "{{ trusted_webhost_app.name }}-deploy 3"
+    - command: "/usr/bin/python3 /usr/local/lib/{{ trusted_webhost_app.name }}/bootstrap.py runtime"
+      expected: "/opt/{{ trusted_webhost_app.name }}/node"
+    - command: /usr/local/bin/restic version
+      expected: "restic 0.19.1 "
+
+- name: Check for a restored and enabled release
+  ansible.builtin.stat:
+    path: "/srv/{{ trusted_webhost_app.name }}/{{ item }}"
+  loop:
+    - production-enabled
+    - state/production/current.json
+    - tooling/deploy.mjs
+  register: trusted_webhost_release
+
+- name: Report pending restore without granting production activation
+  ansible.builtin.debug:
+    msg: Restore the site and approved marker, then reapply to enable the backup timer.
+  when: trusted_webhost_release.results | rejectattr('stat.exists') | list | length > 0
+
+- name: Enable the existing backup schedule
+  when: trusted_webhost_release.results | rejectattr('stat.exists') | list | length == 0
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    name: "{{ trusted_webhost_app.name }}-backup.timer"
+    enabled: true
+    state: started
+
+- name: Start or refresh only the direct deployment peer
+  vars:
+    rules_changed: >-
+      {{ trusted_webhost_config.results | selectattr('changed')
+         | selectattr('item.src', 'equalto', 'wg.nft') | list | length > 0 }}
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg-webci
+    enabled: true
+    state: "{{ 'restarted' if trusted_webhost_wireguard.changed or rules_changed else 'started' }}"

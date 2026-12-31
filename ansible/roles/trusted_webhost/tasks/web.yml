@@ -1,0 +1,26 @@
+---
+- name: Set up the host
+  ansible.builtin.include_tasks: packages.yml
+  when: trusted_webhost_live
+
+- name: Install reviewed inputs
+  ansible.builtin.include_tasks: install.yml
+  vars:
+    root: "{{ trusted_webhost_root }}"
+    app: "{{ trusted_webhost_app }}"
+    peer: "{{ trusted_webhost_peer }}"
+    operator: "{{ app.name ~ '-deploy' if trusted_webhost_live else omit }}"
+
+- name: Apply the site set under the shared edge lock
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - "{{ trusted_webhost_root }}/usr/local/sbin/webhost-edge"
+      - "{{ trusted_webhost_root | default('/', true) }}"
+  when: not trusted_webhost_prepare_only
+  register: trusted_webhost_edge
+  changed_when: "'updated' in trusted_webhost_edge.stdout"
+
+- name: Start infrastructure
+  ansible.builtin.include_tasks: services.yml
+  when: trusted_webhost_live and not trusted_webhost_prepare_only

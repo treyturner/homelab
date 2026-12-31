@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+export PATH=/usr/bin:/bin
+command=${SSH_ORIGINAL_COMMAND:-}
+helper={{ app.name }}-deploy
+case "$command" in
+  'id -un') exec id -un ;;
+  "$helper --version") exec "/usr/local/bin/$helper" --version ;;
+esac
+pattern="^$helper production ([1-9][0-9]*-[1-9][0-9]*) ([1-9][0-9]*) ([a-f0-9]{40})$"
+[[ $command =~ $pattern ]] || exit 64
+args=("${BASH_REMATCH[@]:1}")
+result=0
+sudo -n -u "$helper" -- "/usr/local/bin/$helper" production "${args[@]}" || result=$?
+printf 'deploy %s %s\n' "${args[2]}" "$result" >> /var/log/webhost/deploy.log || :
+exit "$result"

@@ -1,0 +1,3 @@
+{{ {'app': app.name, 'edge': app.edge_name, 'image': app.edge_image,
+    'sites': trusted_webhost_sites | items2dict(key_name='name', value_name='domains'),
+    'digests': trusted_webhost_sites | items2dict(key_name='name', value_name='sha256')} | to_json }}

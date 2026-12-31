@@ -1,0 +1,23 @@
+---
+- name: Check reserved project and system paths before first install
+  ansible.builtin.shell: |
+    set -eu
+    if test -f /etc/webhost/managed-app; then
+      test "$(cat /etc/webhost/managed-app)" = "$APP"
+    else
+      for path in "/etc/$APP" "/opt/$APP" "/srv/$APP" /srv/edge "/usr/local/lib/$APP" \
+        "/usr/local/bin/$APP-deploy" /usr/local/bin/restic /etc/webhost/ci /etc/wireguard/wg-webci.conf; do
+        if test -e "$path" || test -L "$path"; then
+          echo "Existing installation needs a planned migration: $path" >&2
+          exit 1
+        fi
+      done
+      if id "$APP-deploy" >/dev/null 2>&1 || id "ci-$APP" >/dev/null 2>&1; then
+        echo "Existing account needs migration" >&2
+        exit 1
+      fi
+    fi
+  environment:
+    APP: "{{ trusted_webhost_app.name }}"
+  changed_when: false
+  check_mode: false
