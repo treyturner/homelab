@@ -59,7 +59,8 @@ engine memory to 4 GiB total with up to three CPUs. Each workspace requests
 a 3 GiB ceiling. Plan at least 8 GiB RAM and four CPUs for serialized use.
 Measure memory pressure, disk and swap before overlapping other services.
 
-The workspace engine uses user-mode networking. Its host UID has an output
+The workspace engine runs inside its slirp4netns network namespace so
+BuildKit uses the same DNS forwarding as workspace processes. Its host UID has an output
 filter for private, metadata and local SSH destinations, with a DNS stub
 exception. Use a local resolver. Keep the public Coder endpoint reachable
 from the host. Do not grant host networking or trust the filter to isolate

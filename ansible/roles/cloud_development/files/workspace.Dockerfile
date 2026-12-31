@@ -3,7 +3,7 @@ FROM ghcr.io/jdx/mise@sha256:e1f5580ab239e3eee23fddfcc3c0695c59e9de6a54607d73f93
 FROM node@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update --error-on=any && apt-get install -y --no-install-recommends \
     bash bubblewrap ca-certificates curl git make openssh-client procps python3 ripgrep unzip xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --no-audit --no-fund -g @openai/codex@0.180.0 \

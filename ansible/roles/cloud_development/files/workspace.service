@@ -10,6 +10,7 @@ NotifyAccess=all
 # into an unrelated login's home. Pass systemd's readiness socket explicitly.
 ExecStart=/usr/bin/env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin HOME=%h USER=%u LOGNAME=%u \
     XDG_RUNTIME_DIR=%t DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus NOTIFY_SOCKET=${NOTIFY_SOCKET} \
+    DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false \
     /usr/bin/dockerd-rootless.sh --host=unix:///home/devengine/api/docker.sock --group=0
 Delegate=yes
 Restart=on-failure
