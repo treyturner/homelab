@@ -1,0 +1,67 @@
+data_dir: /var/lib/vector
+{% if trusted_webhost_receiver %}
+sources:
+  web:
+    type: vector
+    address: "0.0.0.0:6000"
+    tls:
+      enabled: true
+      verify_certificate: true
+      ca_file: /etc/vector/tls/ca.crt
+      crt_file: /etc/vector/tls/peer.crt
+      key_file: /etc/vector/tls/peer.key
+sinks:
+  history:
+    type: console
+    inputs: [web]
+    encoding: {codec: json}
+{% else %}
+sources:
+  host:
+    type: host_metrics
+    collectors: [cpu, memory, load]
+    scrape_interval_secs: 60
+  operations:
+    type: file
+    include: [/events/deploy.log, /events/backup.log]
+    fingerprint: {strategy: device_and_inode}
+transforms:
+  counters:
+    type: metric_to_log
+    inputs: [host]
+  measurements:
+    type: remap
+    inputs: [counters]
+    source: |
+      if !includes(["memory_available_bytes", "memory_oom_kill_events_total",
+                    "memory_swap_free_bytes", "load1", "logical_cpus"], .name) { abort }
+      del(.tags.host)
+      del(.host)
+  deployments:
+    type: remap
+    inputs: [operations]
+    drop_on_error: true
+    source: |
+      if starts_with(string!(.message), "backup ") {
+        . = parse_regex!(.message, r'^backup (?P<backup>[a-z-]{1,32})$')
+      } else {
+        . = parse_regex!(.message, r'^deploy (?P<revision>[0-9a-f]{40}) (?P<exit>[0-9]{1,3})$')
+      }
+      .timestamp = now()
+sinks:
+  upstream:
+    type: vector
+    inputs: [deployments, measurements]
+    address: "{{ trusted_webhost_telemetry.host }}:{{ trusted_webhost_telemetry.port }}"
+    tls:
+      enabled: true
+      verify_certificate: true
+      verify_hostname: true
+      ca_file: /etc/vector/tls/ca.crt
+      crt_file: /etc/vector/tls/peer.crt
+      key_file: /etc/vector/tls/peer.key
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest
+{% endif %}

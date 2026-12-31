@@ -1,0 +1,34 @@
+---
+- name: Read host availability and project state
+  ansible.builtin.shell: |
+    set -euo pipefail
+    grep -E '^(MemAvailable|SwapFree):' /proc/meminfo
+    df --output=avail,iavail /srv
+    docker ps -a --filter label=com.docker.compose.project=web-telemetry \
+      --format '{{ '{{.Names}} {{.Status}}' }}'
+    {% if not trusted_webhost_receiver %}
+    docker inspect --format '{{ '{{.State.Status}}' }}' {{ trusted_webhost_app.edge_name | quote }}
+    systemctl is-active wg-quick@wg-webci || :
+    systemctl is-active {{ (trusted_webhost_app.name ~ '-backup.timer') | quote }} || :
+    cd {{ ('/srv/' ~ trusted_webhost_app.name) | quote }}
+    python3 - <<'PY'
+    import json
+    import pathlib
+    import time
+    record = pathlib.Path('state/production/current.json')
+    backup = pathlib.Path('state/backup.json')
+    print('release', json.loads(record.read_bytes())['release']['sourceCommit'] if record.exists()
+          else 'pending')
+    print('backup age (hours)', int((time.time()-backup.stat().st_mtime)/3600) if backup.exists()
+          else 'unknown')
+    PY
+    {% endif %}
+  args:
+    executable: /bin/bash
+  register: trusted_webhost_report
+  changed_when: false
+  check_mode: false
+
+- name: Show private operating summary
+  ansible.builtin.debug:
+    var: trusted_webhost_report.stdout_lines

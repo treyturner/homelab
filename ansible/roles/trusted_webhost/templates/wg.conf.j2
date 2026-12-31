@@ -1,0 +1,9 @@
+[Interface]
+Address = {{ peer.address }}/32
+ListenPort = {{ peer.port }}
+PrivateKey = {{ lookup('ansible.builtin.file', app.kit + '/wg-private') }}
+PreUp = nft -f /etc/webhost/ci.nft
+
+[Peer]
+PublicKey = {{ peer.public_key }}
+AllowedIPs = {{ peer.client }}/32

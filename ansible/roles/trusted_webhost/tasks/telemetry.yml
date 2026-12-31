@@ -1,0 +1,46 @@
+---
+- name: Check sender project ownership after engine installation
+  ansible.builtin.include_tasks: telemetry-check.yml
+  when: not trusted_webhost_receiver and trusted_webhost_live
+
+- name: Prepare isolated project directories
+  ansible.builtin.file:
+    path: "{{ trusted_webhost_root }}/etc/web-telemetry/tls"
+    state: directory
+    mode: "0700"
+
+- name: Stage only this endpoint's certificate material
+  ansible.builtin.copy:
+    src: "{{ trusted_webhost_telemetry.certs }}/{{ item }}"
+    dest: "{{ trusted_webhost_root }}/etc/web-telemetry/tls/{{ item }}"
+    mode: "0600"
+  no_log: true
+  diff: false
+  loop: [ca.crt, peer.crt, peer.key]
+  register: trusted_webhost_tls
+
+- name: Write bounded telemetry configuration
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ trusted_webhost_root }}/etc/web-telemetry/{{ item.dest }}"
+    mode: "0600"
+  loop:
+    - {src: vector.yaml.j2, dest: vector.yaml}
+    - {src: telemetry.yml.j2, dest: compose.yml}
+
+- name: Apply only the telemetry project
+  when: trusted_webhost_live
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - compose
+      - -p
+      - web-telemetry
+      - -f
+      - /etc/web-telemetry/compose.yml
+      - up
+      - -d
+      - --wait
+      - --no-build
+  register: trusted_webhost_agent
+  changed_when: "'Started' in trusted_webhost_agent.stderr or 'Created' in trusted_webhost_agent.stderr"

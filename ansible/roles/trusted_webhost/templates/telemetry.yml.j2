@@ -1,0 +1,36 @@
+services:
+  telemetry:
+    image: "{{ trusted_webhost_telemetry.image }}"
+    command: ["--threads", "1", "--config", "/etc/vector/vector.yaml"]
+    labels:
+      org.homelab.telemetry: "{{ lookup('ansible.builtin.template', 'vector.yaml.j2') | hash('sha256') }}"
+      org.homelab.certs: "{{ trusted_webhost_tls.results | map(attribute='checksum') | join | hash('sha256') }}"
+    restart: unless-stopped
+    read_only: true
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
+    pids_limit: 48
+{% if trusted_webhost_receiver %}
+    ports: ["{{ trusted_webhost_telemetry.bind }}:{{ trusted_webhost_telemetry.port }}:6000"]
+{% else %}
+    environment:
+      PROCFS_ROOT: /host/proc
+      SYSFS_ROOT: /host/sys
+{% endif %}
+    volumes:
+      - /etc/web-telemetry:/etc/vector:ro
+      - data:/var/lib/vector
+{% if not trusted_webhost_receiver %}
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /var/log/webhost:/events:ro
+{% endif %}
+    logging:
+      driver: local
+      options: {max-size: 10m, max-file: "5"}
+volumes:
+  data: {}

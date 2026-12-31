@@ -1,0 +1,147 @@
+---
+- name: Create infrastructure directories
+  ansible.builtin.file:
+    path: "{{ root }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - etc/webhost/ci/.ssh
+    - etc/sudoers.d
+    - etc/logrotate.d
+    - etc/systemd/system/{{ app.name }}-backup.service.d
+    - usr/local/bin
+    - usr/local/sbin
+    - usr/local/lib/{{ app.name }}
+    - opt/{{ app.name }}
+    - srv/edge/static
+    - var/log/webhost
+
+- name: Keep operator secrets private
+  ansible.builtin.file:
+    path: "{{ root }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - etc/{{ app.name }}
+    - etc/wireguard
+    - srv/edge/data
+    - srv/edge/state
+    - var/cache/{{ app.name }}-restic
+    - var/cache/webhost
+
+- name: Prepare persistent app and shared config directories without recursive ownership changes
+  ansible.builtin.file:
+    path: "{{ root }}/srv/{{ item }}"
+    state: directory
+    owner: "{{ operator }}"
+    mode: "0755"
+  loop:
+    - "{{ app.name }}"
+    - "{{ app.name }}/incoming"
+    - "{{ app.name }}/tooling"
+    - "{{ app.name }}/releases"
+    - "{{ app.name }}/state"
+    - "{{ app.name }}/media"
+    - "{{ app.name }}/publications"
+    - edge/config
+
+- name: Copy the reviewed release interface and recovery dependencies
+  ansible.builtin.copy:
+    src: "{{ app.kit }}/{{ item.src }}"
+    dest: "{{ root }}/{{ item.dest }}"
+    mode: "{{ item.mode | default('0644') }}"
+  loop:
+    - {src: helper, dest: "usr/local/bin/{{ app.name }}-deploy", mode: "0755"}
+    - {src: bootstrap.py, dest: "usr/local/lib/{{ app.name }}/bootstrap.py"}
+    - {src: node, dest: "opt/{{ app.name }}/node", mode: "0755"}
+    - {src: restic, dest: usr/local/bin/restic, mode: "0755"}
+    - {src: profile.json, dest: "srv/{{ app.name }}/profile.json"}
+    - {src: backup.service, dest: "etc/systemd/system/{{ app.name }}-backup.service"}
+    - {src: backup.timer, dest: "etc/systemd/system/{{ app.name }}-backup.timer"}
+    - {src: backup-alert.service, dest: "etc/systemd/system/{{ app.name }}-backup-alert.service"}
+    - {src: backup-alert.py, dest: "usr/local/sbin/{{ app.name }}-backup-alert", mode: "0755"}
+
+- name: Log a bounded backup outcome, never the command output
+  ansible.builtin.copy:
+    dest: "{{ root }}/etc/systemd/system/{{ app.name }}-backup.service.d/summary.conf"
+    mode: "0644"
+    content: |
+      [Service]
+      ReadWritePaths=/var/log/webhost
+      ExecStopPost=-/bin/sh -c 'echo backup "$$SERVICE_RESULT" >> /var/log/webhost/backup.log'
+
+- name: Seed Caddy only on first installation
+  ansible.builtin.copy:
+    src: "{{ app.kit }}/initial.json"
+    dest: "{{ root }}/srv/edge/config/caddy.json"
+    owner: "{{ operator }}"
+    mode: "0644"
+    force: false
+  diff: false
+
+- name: Install private operator files
+  ansible.builtin.copy:
+    src: "{{ app.kit }}/{{ item.src }}"
+    dest: "{{ root }}/{{ item.dest }}"
+    mode: "0600"
+  loop:
+    - {src: edge.env, dest: etc/webhost/edge.env}
+    - {src: backup.env, dest: "etc/{{ app.name }}/backup.env"}
+    - {src: restic-password, dest: "etc/{{ app.name }}/restic-password"}
+    - {src: discord-webhook, dest: "etc/{{ app.name }}/discord-webhook"}
+  no_log: true
+  diff: false
+
+- name: Install direct peer with no token in process arguments
+  ansible.builtin.template:
+    src: wg.conf.j2
+    dest: "{{ root }}/etc/wireguard/wg-webci.conf"
+    mode: "0600"
+  register: trusted_webhost_wireguard
+  no_log: true
+  diff: false
+
+- name: Render host integration
+  ansible.builtin.template:
+    src: "{{ item.src }}.j2"
+    dest: "{{ root }}/{{ item.dest }}"
+    mode: "{{ item.mode | default('0644') }}"
+  loop:
+    - {src: edge.yml, dest: etc/webhost/compose.yml}
+    - {src: node.json, dest: "usr/local/lib/{{ app.name }}/node-runtime.json"}
+    - {src: edge-name, dest: "srv/{{ app.name }}/edge-container"}
+    - {src: dispatch, dest: usr/local/sbin/webhost-dispatch, mode: "0755"}
+    - {src: authorized_keys, dest: etc/webhost/ci/.ssh/authorized_keys}
+    - {src: wg.nft, dest: etc/webhost/ci.nft}
+    - {src: logrotate, dest: etc/logrotate.d/webhost}
+    - {src: sites.json, dest: etc/webhost/sites.json}
+  register: trusted_webhost_config
+
+- name: Grant only the existing helper to the CI key
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "{{ root }}/etc/sudoers.d/webhost-ci"
+    mode: "0440"
+    validate: "{{ '/usr/sbin/visudo -cf %s' if trusted_webhost_live else omit }}"
+
+- name: Install the edge reconciler
+  ansible.builtin.copy:
+    src: edge.py
+    dest: "{{ root }}/usr/local/sbin/webhost-edge"
+    mode: "0755"
+
+- name: Install digest-addressed site archives outside the served tree
+  ansible.builtin.copy:
+    src: "{{ item.archive }}"
+    dest: "{{ root }}/var/cache/webhost/{{ item.sha256 }}.tar"
+    mode: "0600"
+  loop: "{{ trusted_webhost_sites }}"
+
+- name: Allow only the CI operator to append deployment events
+  ansible.builtin.file:
+    path: "{{ root }}/var/log/webhost/deploy.log"
+    state: touch
+    owner: "{{ 'ci-' ~ app.name if trusted_webhost_live else omit }}"
+    mode: "0644"
+    access_time: preserve
+    modification_time: preserve

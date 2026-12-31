@@ -1,0 +1,8 @@
+---
+# A nonempty path renders a disposable filesystem tree locally.
+trusted_webhost_root: "{{ webhost_stage | default('') }}"
+trusted_webhost_live: "{{ trusted_webhost_root == '' }}"
+trusted_webhost_sites: []
+trusted_webhost_prepare_only: false
+trusted_webhost_telemetry: {}
+trusted_webhost_receiver: "{{ inventory_hostname in groups.get('web_receivers', []) }}"

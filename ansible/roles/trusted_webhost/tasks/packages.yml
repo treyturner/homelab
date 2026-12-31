@@ -1,0 +1,70 @@
+---
+- name: Reserve this host for the configured application
+  ansible.builtin.file:
+    path: /etc/webhost
+    state: directory
+    mode: "0755"
+
+- name: Record installation owner for safe retries
+  ansible.builtin.copy:
+    dest: /etc/webhost/managed-app
+    content: "{{ trusted_webhost_app.name }}"
+    mode: "0644"
+
+- name: Install host infrastructure
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, wireguard-tools, nftables, sudo, logrotate, openssh-server]
+    update_cache: true
+    cache_valid_time: 86400
+    state: present
+
+- name: Install pinned Docker signing key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    checksum: "sha256:{{ trusted_webhost_docker.key_sha256 }}"
+    mode: "0644"
+
+- name: Configure Docker stable
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/docker.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: https://download.docker.com/linux/ubuntu
+      Suites: resolute
+      Components: stable
+      Architectures: amd64
+      Signed-By: /etc/apt/keyrings/docker.asc
+
+- name: Install the reviewed Docker set
+  ansible.builtin.apt:
+    update_cache: true
+    fail_on_autoremove: true
+    name:
+      - "docker-ce={{ trusted_webhost_docker.engine }}"
+      - "docker-ce-cli={{ trusted_webhost_docker.engine }}"
+      - "containerd.io={{ trusted_webhost_docker.containerd }}"
+      - "docker-buildx-plugin={{ trusted_webhost_docker.buildx }}"
+      - "docker-compose-plugin={{ trusted_webhost_docker.compose }}"
+    state: present
+
+- name: Start Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Maintain the existing release operator
+  ansible.builtin.user:
+    name: "{{ trusted_webhost_app.name }}-deploy"
+    groups: docker
+    append: true
+    create_home: true
+
+- name: Create separate restricted CI identity
+  ansible.builtin.user:
+    name: "ci-{{ trusted_webhost_app.name }}"
+    create_home: false
+    home: "/etc/webhost/ci"
+    shell: /bin/sh

@@ -1,0 +1,51 @@
+---
+- name: Check target and transport
+  ansible.builtin.assert:
+    that:
+      - >-
+        groups.get('webhosts', []) | map('extract', hostvars) | map(attribute='ansible_host',
+        default='') | reject('equalto', '') | intersect(groups.get('web_receivers', [])
+        | map('extract', hostvars) | map(attribute='ansible_host', default='')) | length == 0
+      - not (trusted_webhost_receiver and inventory_hostname in groups.get('webhosts', []))
+      - >-
+        (trusted_webhost_live and ansible_connection | default('ssh') == 'ssh') or
+        (not trusted_webhost_live and ansible_connection == 'local' and
+        trusted_webhost_root is match('^/[-a-zA-Z0-9_./]+/webhost-stage$') and
+        '..' not in trusted_webhost_root)
+      - not trusted_webhost_receiver or trusted_webhost_telemetry | length > 0
+
+- name: Check telemetry identity and pinned container
+  when: trusted_webhost_telemetry | length > 0
+  ansible.builtin.assert:
+    that:
+      - trusted_webhost_telemetry.image is match('^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$')
+      - trusted_webhost_telemetry.port | string is match('^[0-9]+$')
+      - trusted_webhost_telemetry.port | int in range(1024, 65536)
+      - trusted_webhost_telemetry.host is match('^[a-z0-9.-]+$')
+      - not trusted_webhost_receiver or trusted_webhost_telemetry.bind is match('^[0-9.]+$')
+      - not trusted_webhost_receiver or trusted_webhost_telemetry.bind != '0.0.0.0'
+      - trusted_webhost_telemetry.certs is abs
+      - >-
+        not trusted_webhost_receiver or not trusted_webhost_live or
+        trusted_webhost_telemetry.bind is match('^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)')
+
+- name: Validate web host before provisioning
+  ansible.builtin.include_tasks: validate.yml
+  when: not trusted_webhost_receiver
+
+- name: Check the existing collector host without provisioning its engine
+  ansible.builtin.include_tasks: telemetry-check.yml
+  when: trusted_webhost_receiver and trusted_webhost_live
+
+- name: Prepare host and edge
+  ansible.builtin.include_tasks: web.yml
+  when: not trusted_webhost_receiver and not ansible_check_mode
+
+- name: Prepare optional container telemetry
+  ansible.builtin.include_tasks: telemetry.yml
+  when: trusted_webhost_telemetry | length > 0 and not ansible_check_mode and not trusted_webhost_prepare_only
+
+- name: Inspect the selected host without applying changes
+  ansible.builtin.import_tasks: status.yml
+  when: trusted_webhost_live
+  tags: [never, status]

@@ -1,0 +1,7 @@
+---
+- name: Configure a trusted web host or isolated telemetry receiver
+  hosts: webhosts:web_receivers
+  gather_facts: false
+  become: "{{ not (webhost_stage | default('') | length) }}"
+  roles:
+    - trusted_webhost

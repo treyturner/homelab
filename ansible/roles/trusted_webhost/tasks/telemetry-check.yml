@@ -1,0 +1,18 @@
+---
+- name: Refuse unrelated Compose projects and a non-private receiver listener
+  ansible.builtin.shell: |
+    set -euo pipefail
+    docker compose version >/dev/null
+    projects=$(docker ps -aq --filter label=com.docker.compose.project=web-telemetry \
+      --filter label=org.homelab.telemetry)
+    all=$(docker ps -aq --filter label=com.docker.compose.project=web-telemetry)
+    test "$projects" = "$all"
+    if test -n "$BIND"; then
+      ip -4 -o address show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$BIND"
+    fi
+  args:
+    executable: /bin/bash
+  environment:
+    BIND: "{{ trusted_webhost_telemetry.bind if trusted_webhost_receiver else '' }}"
+  check_mode: false
+  changed_when: false

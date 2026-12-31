@@ -1,0 +1,12 @@
+/var/log/webhost/backup.log {
+  size 1M
+  rotate 3
+  missingok
+  create 0644 root root
+}
+/var/log/webhost/deploy.log {
+  size 1M
+  rotate 3
+  missingok
+  create 0644 ci-{{ app.name }} root
+}

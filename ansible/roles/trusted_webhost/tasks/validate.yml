@@ -1,0 +1,78 @@
+---
+- name: Check the release-managed app and direct peer
+  vars:
+    app: "{{ trusted_webhost_app }}"
+    peer: "{{ trusted_webhost_peer }}"
+    site_domains: "{{ trusted_webhost_sites | map(attribute='domains') | flatten + app.domains }}"
+  ansible.builtin.assert:
+    that:
+      - app.name is match('^[a-z][a-z0-9-]{0,19}$')
+      - app.name not in ['edge', 'webhost']
+      - app.kit is abs
+      - app.node_version is match('^24\.[0-9]+\.[0-9]+$')
+      - app.domains | length > 0
+      - app.domains is not string
+      - peer.port | string is match('^[0-9]+$')
+      - app.edge_image is match('^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$')
+      - app.edge_name is match('^[a-z0-9][a-z0-9_.-]+$')
+      - site_domains | unique | length == site_domains | length
+      - trusted_webhost_sites | map(attribute='name') | unique | length == trusted_webhost_sites | length
+      - peer.port | int in range(1024, 65536)
+      - peer.address != peer.client
+      - peer.address is match('^10(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}$')
+      - peer.client is match('^10(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}$')
+      - peer.public_key is match('^[A-Za-z0-9+/]{43}=$')
+      - peer.ssh_key is match('^ssh-ed25519 [A-Za-z0-9+/]{68}$')
+
+- name: Validate exact hostnames
+  ansible.builtin.assert:
+    that:
+      - item is match('^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+  loop: "{{ trusted_webhost_sites | map(attribute='domains') | flatten + trusted_webhost_app.domains }}"
+
+- name: Check immutable public bundles
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z][a-z0-9-]{0,30}$')
+      - item.domains | length > 0
+      - item.domains is not string
+      - item.sha256 is match('^[a-f0-9]{64}$')
+      - item.archive is abs
+  loop: "{{ trusted_webhost_sites }}"
+
+- name: Verify all reviewed binaries and units on the controller
+  ansible.builtin.shell: |
+    set -euo pipefail
+    expected=$(printf '%s\n' bootstrap.py helper node restic backup.service backup.timer \
+      backup-alert.service backup-alert.py | sort)
+    test "$(wc -l < SHA256SUMS)" -eq 8
+    test "$(cut -c67- SHA256SUMS | sort)" = "$expected"
+    sha256sum --strict --check --quiet SHA256SUMS
+  args:
+    executable: /bin/bash
+    chdir: "{{ trusted_webhost_app.kit }}"
+  changed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+
+- name: Check live OS and package pins
+  when: trusted_webhost_live
+  block:
+    - name: Read distribution
+      ansible.builtin.setup:
+        gather_subset: ["!all", "!min", distribution, architecture]
+    - name: Require supported base and explicit versions
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_version == '26.04'
+          - ansible_facts.architecture == 'x86_64'
+          - trusted_webhost_docker.key_sha256 is match('^[0-9a-f]{64}$')
+          - trusted_webhost_docker.engine | length > 0
+          - trusted_webhost_docker.compose | length > 0
+          - trusted_webhost_docker.containerd | length > 0
+          - trusted_webhost_docker.buildx | length > 0
+
+    - name: Check first-install ownership
+      ansible.builtin.include_tasks: ownership.yml

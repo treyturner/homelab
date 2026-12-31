@@ -1,0 +1,13 @@
+destroy table inet webci
+table inet webci {
+    chain input {
+        type filter hook input priority -50; policy accept;
+        iifname "wg-webci" ip saddr {{ peer.client }} ip daddr {{ peer.address }} tcp dport 22 accept
+        iifname "wg-webci" drop
+    }
+    chain forward {
+        type filter hook forward priority -50; policy accept;
+        iifname "wg-webci" drop
+        oifname "wg-webci" drop
+    }
+}

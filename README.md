@@ -10,6 +10,12 @@ Docker jobs require a separate, explicitly opted-in runner for a trusted reposit
 or organization, or a fully trusted instance. The [lifecycle rehearsal](docs/runner-lifecycle.md)
 checks offline staging and rotation decisions.
 
+## Trusted web hosting
+
+The [web host playbook](docs/webhost.md) stages one release-managed application,
+additional static sites and optional containerized telemetry. Use the synthetic
+example for orientation. Keep real inventories, release kits and keys private.
+
 ## Run the checks
 
 On Linux x86-64, install Git, GNU Make, Bash and [uv 0.13.9](https://github.com/astral-sh/uv/releases/tag/0.13.9).
