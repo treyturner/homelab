@@ -32,8 +32,21 @@ uv selects the Python patch in `.python-version`, checks the lock and creates
 | --- | --- |
 | `make lint` | Python style, YAML, Actions with ShellCheck, Ansible lint and play syntax |
 | `make test` | Workflow restrictions, stale lock, fixture and secret rejection, version metadata and a local Ansible assertion |
+| `make coverage` | First-party Python line/branch report from pytest and JSON in `.cache/coverage/` |
 | `make secrets` | Redacted Gitleaks check on the Git index and tracked and non-ignored working files |
 | `make audit` | Known vulnerabilities in the synchronized Python environment using the live advisory service |
+
+The coverage report is part of `make test`. It measures Python executed inside
+pytest. The separate Ansible runs and subprocess-only code paths can be tested
+without appearing as covered. Use the report to identify missing boundary and
+recovery cases. There is no percentage threshold.
+
+The public CodeQL workflow analyzes Python and Actions on PRs, main pushes and
+a weekly schedule. Source findings are advisory. Triage the first baseline and
+review new high/critical findings as they appear. Ansible/YAML, shell and
+rendered infrastructure keep their existing linters and synthetic checks.
+This personal repository uses portable quality checks and coverage reporting.
+GitHub Code Quality is available on organization-owned repositories.
 
 Before publication, use `make prepublish` in a complete clone with a commit to
 scan HEAD history as well. An unborn or shallow checkout cannot pass this gate.

@@ -8,7 +8,7 @@ export ANSIBLE_NOCOLOR := 1
 PLAY := tests/playbooks/fixture.yml
 INVENTORY := examples/inventory/synthetic.yml
 
-.PHONY: prepublish check setup lint test secrets audit
+.PHONY: prepublish check setup lint test coverage secrets audit
 
 check: lint test secrets audit
 
@@ -21,14 +21,21 @@ lint: setup
 	ruff check tools tests ansible
 	ruff format --check tools tests ansible
 	yamllint .github ansible examples tests/playbooks .yamllint.yml
-	actionlint .github/workflows/verify.yml
+	actionlint
 	shellcheck examples/webhost/direct-deploy.sh tools/development-smoke.sh
 	ansible-lint --offline $(PLAY) ansible/runner.yml ansible/webhost.yml ansible/development.yml
 	ansible-playbook --syntax-check -i $(INVENTORY) $(PLAY)
 
-test: setup
-	python -m pytest -q
+test: coverage
 	ansible-playbook --check -i $(INVENTORY) $(PLAY)
+
+coverage: setup
+	mkdir -p .cache/coverage
+	export COVERAGE_FILE=.cache/coverage/.coverage; \
+		python -m coverage erase; \
+		python -m coverage run -m pytest -q; \
+		python -m coverage report; \
+		python -m coverage json -o .cache/coverage/python.json
 
 secrets: setup
 	python tools/scan.py

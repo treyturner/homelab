@@ -1,4 +1,4 @@
-"""Small allowlist for the one public job. The forge must enforce trust externally."""
+"""Allowlist for public verification and code scanning. The forge must enforce trust externally."""
 
 import re
 from pathlib import Path
@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 WORKFLOW = Path(".github/workflows/verify.yml")
+CODEQL = Path(".github/workflows/codeql.yml")
 HEAD = "${{ github.event.pull_request.head.sha || github.sha }}"
 
 
@@ -41,12 +42,66 @@ def validate_workflow(text: str) -> None:
     ]
 
 
+def validate_codeql(text: str) -> None:
+    workflow = yaml.load(text, Loader=yaml.BaseLoader)  # noqa: S506
+    assert set(workflow) == {"name", "on", "permissions", "jobs"}
+    assert workflow["on"] == {
+        "pull_request": {"branches": ["main"]},
+        "push": {"branches": ["main"]},
+        "schedule": [{"cron": "29 10 * * 2"}],
+    }
+    assert workflow["permissions"] == {}
+    assert set(workflow["jobs"]) == {"analyze"}
+    job = workflow["jobs"]["analyze"]
+    assert set(job) == {"runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"}
+    assert job["runs-on"] == "ubuntu-26.04"
+    assert 0 < int(job["timeout-minutes"]) <= 15
+    assert job["permissions"] == {"contents": "read", "security-events": "write"}
+    assert job["strategy"] == {
+        "fail-fast": "false",
+        "matrix": {"language": ["python", "actions"]},
+    }
+    same_repo = "github.event.pull_request.head.repo.full_name == github.repository"
+    assert job["env"] == {
+        "ANALYSIS_SHA": "${{ "
+        + same_repo
+        + " && github.event.pull_request.head.sha || github.sha }}",
+        "ANALYSIS_REF": "${{ "
+        + same_repo
+        + " && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}",
+    }
+    checkout, confirm, init, analyze = job["steps"]
+    for step, action in [
+        (checkout, "actions/checkout"),
+        (init, "github/codeql-action/init"),
+        (analyze, "github/codeql-action/analyze"),
+    ]:
+        assert set(step) == {"uses", "with"}
+        assert re.fullmatch(action + "@[0-9a-f]{40}", step["uses"])
+    assert init["uses"].split("@")[1] == analyze["uses"].split("@")[1]
+    assert checkout["with"] == {"persist-credentials": "false", "ref": "${{ env.ANALYSIS_SHA }}"}
+    assert set(confirm) == {"name", "run"}
+    assert confirm["run"] == 'test "$(git rev-parse HEAD)" = "$ANALYSIS_SHA"'
+    assert init["with"] == {
+        "languages": "${{ matrix.language }}",
+        "build-mode": "none",
+        "queries": "security-extended",
+    }
+    assert analyze["with"] == {
+        "category": "/language:${{ matrix.language }}",
+        "ref": "${{ env.ANALYSIS_REF }}",
+        "sha": "${{ env.ANALYSIS_SHA }}",
+        "upload-database": "false",
+    }
+
+
 def test_hosted_only():
     workflows = Path(".github/workflows")
-    assert list(workflows.iterdir()) == [WORKFLOW]
+    assert set(workflows.iterdir()) == {WORKFLOW, CODEQL}
     for forge in (".forgejo", ".gitea"):
         assert not (Path(forge) / "workflows").exists()
     validate_workflow(WORKFLOW.read_text())
+    validate_codeql(CODEQL.read_text())
 
 
 @pytest.mark.parametrize(
@@ -66,6 +121,24 @@ def test_unsafe_workflow_is_rejected(original, unsafe):
     assert original in text
     with pytest.raises(AssertionError):
         validate_workflow(text.replace(original, unsafe))
+
+
+@pytest.mark.parametrize(
+    ("original", "unsafe"),
+    [
+        ("ubuntu-26.04", "self-hosted"),
+        ("pull_request:", "pull_request_target:"),
+        ("contents: read", "contents: write"),
+        ("persist-credentials: false", "persist-credentials: true"),
+        ("upload-database: false", "upload-database: true"),
+    ],
+)
+def test_codeql_boundary_rejects_unsafe_changes(original, unsafe):
+    text = CODEQL.read_text()
+    assert original in text
+    with pytest.raises(AssertionError):
+        validate_codeql(text.replace(original, unsafe))
+    validate_codeql(text)
 
 
 def test_only_synthetic_inventory():
