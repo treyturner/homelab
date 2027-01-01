@@ -1,0 +1,49 @@
+---
+name: CodeQL
+"on":
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "29 10 * * 2"
+
+permissions: {}
+
+jobs:
+  analyze:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    env:
+      # CodeQL uses GitHub's merge ref for fork PRs and ignores upload overrides.
+      ANALYSIS_SHA: >-
+        ${{ github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.pull_request.head.sha || github.sha }}
+      ANALYSIS_REF: >-
+        ${{ github.event.pull_request.head.repo.full_name == github.repository
+        && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.ANALYSIS_SHA }}
+      - name: Confirm analysis revision
+        run: test "$(git rev-parse HEAD)" = "$ANALYSIS_SHA"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          ref: ${{ env.ANALYSIS_REF }}
+          sha: ${{ env.ANALYSIS_SHA }}
+          upload-database: false

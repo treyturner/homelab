@@ -34,6 +34,32 @@ def render(omni, paper):
     return yaml.safe_load(project), edge
 
 
+def assert_service_isolation(name, service):
+    assert service["security_opt"] == ["no-new-privileges:true"]
+    assert not service.get("privileged")
+    assert {"network_mode", "pid", "ipc", "use_api_socket", "volumes_from", "devices"}.isdisjoint(
+        service
+    )
+    for volume in service.get("volumes", []):
+        assert isinstance(volume, str), "review new long-form mounts"
+        assert "docker.sock" not in volume, "unexpected Docker socket mount"
+        if volume.startswith("/"):
+            assert name == "coder" and volume == "/home/devengine/api:/workspace-api:ro", (
+                "unexpected absolute host mount"
+            )
+
+
+def test_reject_unreviewed_host_mount():
+    project, _ = render(False, False)
+    service = project["services"]["edge"]
+    assert_service_isolation("edge", service)
+    service["volumes"].append("/fixture/host:/fixture/container:ro")
+    with pytest.raises(AssertionError, match="unexpected absolute host mount"):
+        assert_service_isolation("edge", service)
+    service["volumes"].pop()
+    assert_service_isolation("edge", service)
+
+
 @pytest.mark.parametrize("omni", [False, True])
 @pytest.mark.parametrize("paper", [False, True])
 def test_independent_stages(omni, paper):
@@ -50,8 +76,7 @@ def test_independent_stages(omni, paper):
     assert project["networks"]["database"]["internal"]
     for name, service in services.items():
         assert re.fullmatch(r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}", service["image"])
-        assert not service.get("privileged") and "network_mode" not in service
-        assert "docker.sock" not in str(service)
+        assert_service_isolation(name, service)
         if name != "edge":
             assert "ports" not in service
         if name in ("omniroute", "paperclip"):
