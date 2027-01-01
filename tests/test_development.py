@@ -43,16 +43,25 @@ REVIEWED_MOUNTS = {
 }
 
 
-def assert_service_isolation(name, service):
-    assert service["security_opt"] == ["no-new-privileges:true"]
-    assert not service.get("privileged")
-    assert {"network_mode", "pid", "ipc", "use_api_socket", "volumes_from", "devices"}.isdisjoint(
-        service
+def assert_project_isolation(project):
+    assert all(config == {} for config in project["volumes"].values()), (
+        "unexpected named volume configuration"
     )
-    assert "docker.sock" not in str(service), "unexpected Docker socket reference"
-    mounts = service.get("volumes", [])
-    assert all(isinstance(mount, str) for mount in mounts), "review new long-form mounts"
-    assert sorted(mounts) == sorted(REVIEWED_MOUNTS[name]), "unexpected service mounts"
+    for name, service in project["services"].items():
+        assert service["security_opt"] == ["no-new-privileges:true"]
+        assert not service.get("privileged")
+        assert {
+            "network_mode",
+            "pid",
+            "ipc",
+            "use_api_socket",
+            "volumes_from",
+            "devices",
+        }.isdisjoint(service)
+        assert "docker.sock" not in str(service), "unexpected Docker socket reference"
+        mounts = service.get("volumes", [])
+        assert all(isinstance(mount, str) for mount in mounts), "review new long-form mounts"
+        assert sorted(mounts) == sorted(REVIEWED_MOUNTS[name]), "unexpected service mounts"
 
 
 @pytest.mark.parametrize("mount", ["/fixture/host:/fixture/container:ro", "../fixture:/test:ro"])
@@ -61,9 +70,9 @@ def test_reject_unreviewed_host_mount(mount):
     service = project["services"]["edge"]
     service["volumes"].append(mount)
     with pytest.raises(AssertionError, match="unexpected service mounts"):
-        assert_service_isolation("edge", service)
+        assert_project_isolation(project)
     service["volumes"].pop()
-    assert_service_isolation("edge", service)
+    assert_project_isolation(project)
 
 
 def test_reject_docker_socket_reference_in_environment():
@@ -71,9 +80,21 @@ def test_reject_docker_socket_reference_in_environment():
     service = project["services"]["edge"]
     service["environment"] = {"DOCKER_HOST": "unix:///fixture/docker.sock"}
     with pytest.raises(AssertionError, match="unexpected Docker socket reference"):
-        assert_service_isolation("edge", service)
+        assert_project_isolation(project)
     del service["environment"]
-    assert_service_isolation("edge", service)
+    assert_project_isolation(project)
+
+
+def test_reject_named_volume_host_bind():
+    project, _ = render(False, False)
+    project["volumes"]["pg"] = {
+        "driver": "local",
+        "driver_opts": {"type": "none", "o": "bind", "device": "/fixture/host"},
+    }
+    with pytest.raises(AssertionError, match="unexpected named volume configuration"):
+        assert_project_isolation(project)
+    project["volumes"]["pg"] = {}
+    assert_project_isolation(project)
 
 
 @pytest.mark.parametrize("omni", [False, True])
@@ -89,9 +110,9 @@ def test_independent_stages(omni, paper):
     assert services["edge"]["ports"] == ["80:80", "443:443"]
     assert services["coder"]["user"] == "1000:1004"
     assert project["networks"]["database"]["internal"]
+    assert_project_isolation(project)
     for name, service in services.items():
         assert re.fullmatch(r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}", service["image"])
-        assert_service_isolation(name, service)
         if name != "edge":
             assert "ports" not in service
         if name in ("omniroute", "paperclip"):
