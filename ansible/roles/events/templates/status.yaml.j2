@@ -1,0 +1,12 @@
+web:
+  address: "{{ events_admin_ip }}"
+  port: 8080
+storage: {type: sqlite, path: /data/status.db}
+metrics: true
+endpoints:
+{% for item in events_http_checks %}
+  - name: {{ item.name | to_json }}
+    url: {{ item.url | to_json }}
+    interval: {{ events_probe_seconds }}s
+    conditions: {{ item.conditions | default(['[STATUS] == 200']) | to_json }}
+{% endfor %}

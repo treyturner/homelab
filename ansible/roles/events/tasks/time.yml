@@ -1,0 +1,33 @@
+---
+- name: Check independent upstream before allowing private clients
+  ansible.builtin.command: chronyc waitsync 5 0.1
+  changed_when: false
+
+- name: Configure private time service on the VPC address
+  ansible.builtin.copy:
+    dest: /etc/chrony/conf.d/events.conf
+    mode: "0644"
+    content: |
+      bindaddress {{ events_private_ip }}
+      bindaddress ::1
+      ratelimit
+      {% for client in events_time_clients %}
+      allow {{ client }}/32
+      {% endfor %}
+  register: events_clock
+
+- name: Load private clock configuration
+  ansible.builtin.systemd_service:
+    name: chrony
+    state: "{{ 'restarted' if events_clock.changed else 'started' }}"
+
+- name: Verify synchronization
+  ansible.builtin.command: chronyc waitsync 12 0.1
+  changed_when: false
+
+- name: Confirm selected time clients
+  ansible.builtin.command: "chronyc accheck {{ item }}"
+  register: events_clock_access
+  changed_when: false
+  failed_when: "'Access allowed' not in events_clock_access.stdout"
+  loop: "{{ events_time_clients }}"

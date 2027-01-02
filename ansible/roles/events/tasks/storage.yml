@@ -1,0 +1,93 @@
+---
+- name: Require installed gateway and clean dedicated Docker configuration
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - systemctl is-active wg-quick@wg-events
+    - nft list table inet events
+  changed_when: false
+
+- name: Check for an existing engine
+  ansible.builtin.stat:
+    path: /usr/bin/dockerd
+  register: events_engine
+
+- name: Prepare a host-network-only Docker runtime
+  when: not events_engine.stat.exists
+  block:
+    - name: Create daemon directory
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        mode: "0755"
+
+    - name: Keep gateway forwarding under nftables control
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        content: |
+          {"bridge":"none","iptables":false,"ip6tables":false,"ip-forward":false,"log-driver":"local"}
+        mode: "0644"
+        force: false
+
+- name: Read dedicated runtime policy
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: events_daemon
+
+- name: Reject competing routing management
+  ansible.builtin.assert:
+    that:
+      - policy.bridge == 'none'
+      - not policy.iptables and not policy.ip6tables and not policy['ip-forward']
+  vars:
+    policy: "{{ events_daemon.content | b64decode | from_json }}"
+
+- name: Install Ubuntu runtime and storage tools on the dedicated host
+  ansible.builtin.apt:
+    name: [docker.io, docker-compose-v2, e2fsprogs]
+    state: present
+    update_cache: true
+    cache_valid_time: 86400
+
+- name: Create private empty mount point
+  ansible.builtin.file:
+    path: /srv/events
+    state: directory
+    mode: "0700"
+
+- name: Install storage guard
+  ansible.builtin.copy:
+    src: events-disk
+    dest: /usr/local/sbin/events-disk
+    mode: "0755"
+
+- name: Initialize sparse storage once
+  ansible.builtin.command: "/usr/local/sbin/events-disk init {{ events_disk_args }}"
+  register: events_created
+  changed_when: "'created' in events_created.stdout"
+
+- name: Install hard storage boundary
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/srv-events.mount
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Bounded events storage
+      [Mount]
+      What=/var/lib/events.ext4
+      Where=/srv/events
+      Type=ext4
+      Options=loop,nodev,nosuid,noexec,discard
+
+- name: Mount store
+  ansible.builtin.systemd_service:
+    name: srv-events.mount
+    daemon_reload: true
+    state: started
+
+- name: Verify backing device and headroom
+  ansible.builtin.command: "/usr/local/sbin/events-disk check {{ events_disk_args }}"
+  changed_when: false
+
+- name: Check discard path
+  ansible.builtin.command: fstrim /srv/events
+  changed_when: false

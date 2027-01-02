@@ -1,0 +1,9 @@
+global:
+  scrape_interval: {{ events_metrics_seconds }}s
+  scrape_timeout: 4s
+scrape_configs:
+{% for name, target in [('logs','127.0.0.1:3100'),('traces','127.0.0.1:3200'),('fleet','127.0.0.1:9598'),('status',events_admin_ip ~ ':8080')] %}
+  - job_name: {{ name }}
+    static_configs: [{targets: ["{{ target }}"]}]
+    sample_limit: 5000
+{% endfor %}

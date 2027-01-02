@@ -1,0 +1,66 @@
+"""Render the complete private collector and check pressure decisions."""
+
+import json
+import os
+import subprocess
+
+import yaml
+
+
+def test_collector(tmp_path):
+    stage = tmp_path / "events-stage"
+    marker = "synthetic-credential"
+    files = ("admin-password", "ca.crt", "peer.crt", "peer.key")
+    for name in files:
+        (tmp_path / name).write_text(marker)
+
+    def apply():
+        result = subprocess.run(  # noqa: S603
+            [  # noqa: S607
+                "ansible-playbook",  # noqa: S607
+                "-i",
+                "examples/events/collector.yml",
+                "ansible/events.yml",
+                "-e",
+                f"events_stage={stage} events_kit={tmp_path}",
+            ],
+            env={**os.environ, "ANSIBLE_NOCOLOR": "1"},
+            capture_output=True,
+            text=True,
+        )
+        assert marker not in result.stdout + result.stderr
+        return result
+
+    result = apply()
+    assert result.returncode == 0, result.stdout
+    assert "changed=0" in apply().stdout
+    for name in files:
+        assert (stage / name).stat().st_mode & 0o777 == 0o400
+    services = yaml.safe_load((stage / "compose.yaml").read_text())["services"]
+    assert len(services) == 7
+    assert sum(round(float(s["cpus"]) * 100) for s in services.values()) <= 95
+    assert sum(int(s["mem_limit"][:-1]) for s in services.values()) <= 1536
+    for service in services.values():
+        assert "@sha256:" in service["image"]
+        assert service["read_only"] and service["cap_drop"] == ["ALL"]
+        assert not service["volumes"][0]["bind"]["create_host_path"]
+    for path in stage.glob("*.yaml"):
+        yaml.safe_load(path.read_text())
+    assert json.loads((stage / "fleet.json").read_text())["panels"]
+    (tmp_path / "peer.key").unlink()
+    assert apply().returncode != 0
+
+
+def test_pressure():
+    def check(values):
+        return subprocess.run(  # noqa: S603
+            ["bash", "ansible/roles/events/files/events-disk", "pressure", *values.split()],  # noqa: S607
+            capture_output=True,
+        )
+
+    assert not check("74 20 20").stdout
+    for values in ["75 20 20", "55 19 20", "60 20 19"]:
+        result = check(values)
+        assert result.returncode == 0 and b"WARNING" in result.stdout
+    for values in ["90 20 20", "30 9 20", "30 20 9"]:
+        assert check(values).returncode != 0

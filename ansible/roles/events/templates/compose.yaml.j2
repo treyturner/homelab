@@ -1,0 +1,80 @@
+# All listeners share one network namespace. Private credentials are per-service binds.
+x-common: &common
+  network_mode: "{{ events_network | default('host') if events_stage is defined else 'host' }}"
+  user: "{{ events_uid | default(10001) if events_stage is defined else 10001 }}"
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp:size=16m]
+  pids_limit: 128
+  logging:
+    driver: local
+    options: {max-size: 3m, max-file: '2'}
+services:
+{% for name, image, ram, cpu, config, files in [
+ ('grafana','grafana',350,'0.20','',['grafana.yaml:/etc/grafana/provisioning/datasources/events.yaml','dashboard.yaml:/etc/grafana/provisioning/dashboards/events.yaml','fleet.json:/dashboards/fleet.json','admin-password:/admin-password']),
+ ('status','gatus',70,'0.05','status.yaml',[]),
+ ('loki','loki',315,'0.19','loki.yaml',[]),
+ ('tempo','tempo',245,'0.14','tempo.yaml',[]),
+ ('prometheus','prometheus',240,'0.14','prometheus.yaml',[]),
+ ('vector','vector',128,'0.11','vector.yaml',['ca.crt:/ca.crt','peer.crt:/peer.crt','peer.key:/peer.key']),
+ ('alloy','alloy',170,'0.12','config.alloy',['ca.crt:/ca.crt','peer.crt:/peer.crt','peer.key:/peer.key'])
+] %}
+  {{ name }}:
+    <<: *common
+    image: "{{ events_images[image] }}"
+    mem_limit: {{ ram }}m
+    memswap_limit: {{ ram }}m
+    cpus: "{{ cpu }}"
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "{{ (ram * 0.7) | int }}MiB"
+{% if name == 'grafana' %}
+      GF_PATHS_DATA: /data
+      GF_PATHS_PLUGINS: /data/plugins
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /admin-password
+      GF_SERVER_HTTP_ADDR: "{{ events_admin_ip }}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+{% elif name == 'status' %}
+      GATUS_CONFIG_PATH: /status.yaml
+{% elif name == 'loki' %}
+    command: [-config.file=/loki.yaml]
+{% elif name == 'tempo' %}
+    command:
+      - -config.file=/tempo.yaml
+      - -backend-scheduler.provider.work.compaction.block-retention={{ events_trace_days | int * 24 }}h
+      - -backend-worker.compaction.block-retention={{ events_trace_days | int * 24 }}h
+{% elif name == 'vector' %}
+      VECTOR_THREADS: "1"
+    command: [--config, /vector.yaml]
+{% elif name == 'alloy' %}
+    command: [run, --disable-reporting, --storage.path=/data, /config.alloy]
+{% elif name == 'prometheus' %}
+    command:
+      - --config.file=/prometheus.yaml
+      - --web.listen-address=127.0.0.1:9090
+      - --web.enable-remote-write-receiver
+      - --storage.tsdb.path=/data
+      - --storage.tsdb.retention.time={{ events_metrics_days }}d
+      - --storage.tsdb.retention.size={{ events_targets_mib.prometheus }}MB
+      - --query.max-concurrency=2
+{% if events_stage is defined %}
+      - --storage.tsdb.min-block-duration=30s
+      - --storage.tsdb.max-block-duration=2m
+{% endif %}
+{% endif %}
+    volumes:
+      - type: bind
+        source: "{{ events_store }}/{{ name }}"
+        target: {{ '/var/tempo' if name == 'tempo' else '/data' }}
+        bind: {create_host_path: false}
+{% if config %}
+      - "{{ events_base }}/{{ config }}:/{{ config }}:ro"
+{% endif %}
+{% for mapping in files %}
+      - "{{ events_base }}/{{ mapping }}:ro"
+{% endfor %}
+{% endfor %}

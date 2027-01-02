@@ -1,0 +1,10 @@
+apiVersion: 1
+datasources:
+{% for name, type, port in [('Metrics','prometheus',9090),('Logs','loki',3100),('Traces','tempo',3200)] %}
+  - name: {{ name }}
+    type: {{ type }}
+    uid: {{ type }}
+    url: http://127.0.0.1:{{ port }}
+    access: proxy
+    editable: false
+{% endfor %}

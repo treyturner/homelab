@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+# Paths are supplied by root or the disposable VM test.
+image=$2
+store=$3
+size=$4
+
+pressure() {
+    local used=$1 free=$2 inodes=$3
+    if (( used >= 90 || free < 10 || inodes < 10 )); then
+        echo "STOP events store=$used% root_free=$free% inodes_free=$inodes%"
+        return 1
+    elif (( used >= 75 || free < 20 || inodes < 20 )); then
+        echo "WARNING events store=$used% root_free=$free% inodes_free=$inodes%"
+    fi
+}
+
+case "$1" in
+    pressure) pressure "$2" "$3" "$4" ;;
+    init)
+        if [[ -e $image || -L $image ]]; then
+            [[ -f $image && ! -L $image && $(stat -c %s "$image") == "$size" ]]
+            [[ $(blkid -p -o value -s TYPE "$image") == ext4 ]]
+            exit 0
+        fi
+        [[ $(findmnt -n -T "$(dirname "$image")" -o FSTYPE) == ext4 ]]
+        [[ -z $(ls -A "$store") ]]
+        umask 077
+        tmp=$(mktemp "$image.XXXXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        truncate -s "$size" "$tmp"
+        mkfs.ext4 -q -F -m 0 -E nodiscard "$tmp"
+        (( $(stat -c %b "$tmp") * 512 < size / 4 ))
+        ln "$tmp" "$image"
+        echo created
+        ;;
+    check)
+        dev=$(findmnt -n -M "$store" -t ext4 -o SOURCE)
+        [[ $dev == /dev/loop* && $(losetup -n -O BACK-FILE "$dev") == "$image" ]]
+        [[ $(blockdev --getsize64 "$dev") == "$size" ]]
+        read -r free inodes < <(df --output=pcent,ipcent / | awk 'NR==2 {print 100-$1,100-$2}')
+        used=$(df --output=pcent "$store" | awk 'NR==2 {print $1+0}')
+        pressure "$used" "$free" "$inodes"
+        shift 4
+        for target do
+            name=${target%:*}
+            actual=$(du -sm "$store/$name" 2>/dev/null | cut -f1) || continue
+            if (( actual >= ${target#*:} )); then
+                echo "WARNING $target MiB target reached ($actual MiB)"
+            fi
+        done
+        ;;
+    *) exit 2 ;;
+esac

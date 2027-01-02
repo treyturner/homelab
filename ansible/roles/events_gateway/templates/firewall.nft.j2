@@ -12,9 +12,9 @@ table inet events {
   iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.vpc }} udp dport 123 accept
   iifname "wg-events" drop
   iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} udp dport 123 accept
-  iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} tcp dport 6514 accept
+  iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} tcp dport { 4318, 6514 } accept
   udp dport { 123, 1514 } drop
-  tcp dport { 1514, 3000, 6514, 8080 } drop
+  tcp dport { 1514, 3000, 4318, 6514, 8080 } drop
  }
  chain forward {
   type filter hook forward priority -50; policy drop;

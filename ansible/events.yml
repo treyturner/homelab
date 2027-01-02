@@ -1,0 +1,7 @@
+---
+- name: Install a dedicated observability node
+  hosts: collectors
+  gather_facts: false
+  become: "{{ events_stage is not defined }}"
+  roles:
+    - events

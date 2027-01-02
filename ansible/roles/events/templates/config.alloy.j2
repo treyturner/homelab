@@ -1,0 +1,98 @@
+otelcol.receiver.otlp "router" {
+  http {
+    endpoint = "{{ events_private_ip }}:4318"
+    tls {
+      cert_file = "/peer.crt"
+      key_file = "/peer.key"
+      client_ca_file = "/ca.crt"
+    }
+  }
+  output {
+    metrics = [otelcol.processor.filter.approved.input]
+    traces = [otelcol.processor.filter.approved.input]
+  }
+}
+
+otelcol.processor.filter "approved" {
+  error_mode = "propagate"
+  traces {
+    span = [`Len(links) > 0`]
+    spanevent = ["true"]
+  }
+  metrics {
+    datapoint = [`Len(exemplars) > 0`]
+    metric = [`not IsMatch(name, "^omniroute[._](requests|tokens|errors|retries|fallbacks)([._]total)?$")`]
+  }
+  output {
+    traces = [otelcol.processor.transform.safe.input]
+    metrics = [otelcol.processor.transform.safe.input]
+  }
+}
+otelcol.processor.transform "safe" {
+  error_mode = "propagate"
+  trace_statements {
+    context = "resource"
+    statements = [
+      `keep_keys(attributes, ["site"])`,
+      `set(attributes["service.name"],"router")`,
+      `set(attributes["site"],"cloud") where attributes["site"] != "home"`,
+    ]
+  }
+  trace_statements {
+    context = "span"
+    statements = [
+      `set(name,"model.request")`,
+      `set(status.message,"")`,
+      `set(attributes["site"],resource.attributes["site"])`,
+      `set(trace_state, "")`,
+      `set(instrumentation_scope.name,"router")`,
+      `set(instrumentation_scope.version,"")`,
+      `keep_keys(instrumentation_scope.attributes, [])`,
+      `keep_keys(attributes, ["site","provider","retry","fallback","latency_ms","ttft_ms"])`,
+    ]
+  }
+  metric_statements {
+    context = "resource"
+    statements = [
+      `keep_keys(attributes, ["site"])`,
+      `set(attributes["service.name"],"router")`,
+      `set(attributes["site"],"cloud") where attributes["site"] != "home"`,
+    ]
+  }
+  metric_statements {
+    context = "datapoint"
+    statements = [
+      `set(instrumentation_scope.name,"router")`,
+      `set(instrumentation_scope.version,"")`,
+      `keep_keys(instrumentation_scope.attributes, [])`,
+      `set(metric.description, "")`,
+      `set(metric.unit, "")`,
+      `keep_keys(attributes, ["provider","outcome"])`,
+      `set(attributes["site"],resource.attributes["site"])`,
+    ]
+  }
+  output {
+    traces = [otelcol.exporter.otlp.local.input]
+    metrics = [otelcol.exporter.prometheus.local.input]
+  }
+}
+otelcol.exporter.otlp "local" {
+  client {
+    endpoint = "127.0.0.1:4327"
+    tls {
+      insecure = true
+    }
+  }
+}
+otelcol.exporter.prometheus "local" {
+  forward_to = [prometheus.remote_write.local.receiver]
+}
+prometheus.remote_write "local" {
+  endpoint {
+    url = "http://127.0.0.1:9090/api/v1/write"
+  }
+  wal {
+    truncate_frequency = "10m"
+    max_keepalive_time = "30m"
+  }
+}
