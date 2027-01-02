@@ -4,6 +4,7 @@ gateways:
     hub.example.invalid:
       ansible_connection: local
       events_gateway:
+        server_public_key: null  # Set to the reported public key after explicit initialization.
         vpc_interface: eth1
         vpc: 10.60.0.2
         web: 10.60.0.3

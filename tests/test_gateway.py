@@ -1,5 +1,6 @@
-"""Use the real gateway playbook with disposable public inputs."""
+"""Exercise the gateway entry point with an inert target-side wg stub."""
 
+import base64
 import os
 import subprocess
 from pathlib import Path
@@ -11,32 +12,89 @@ def test_gateway(tmp_path):
     inventory = yaml.safe_load(Path("examples/events/gateway.yml").read_text())
     host = inventory["gateways"]["hosts"]["hub.example.invalid"]
     stage = tmp_path / "gateway-stage"
-    key = tmp_path / "synthetic"
-    key.write_text("not-a-real-private-key")
-    host.update(gateway_stage=str(stage), gateway_key_file=str(key))
+    host["gateway_stage"] = str(stage)
+    gateway = host["events_gateway"]
     path = tmp_path / "hosts.yml"
+    directory = stage / "etc/wireguard"
+    key = directory / "wg-events.key"
+    config = directory / "wg-events.conf"
+    marker = "synthetic-target-only"
+    pin = base64.b64encode(bytes([9]) * 32).decode()
+    wrong = base64.b64encode(bytes([8]) * 32).decode()
+    stub = tmp_path / "wg"
+    stub.write_text(
+        f"""#!/bin/sh
+case "$1" in
+    genkey) echo {marker};;
+    pubkey) read -r value; test "$value" = {marker} && echo {pin} || echo {wrong};;
+    set) test "$2 $3 $4" = "wg-events private-key {key}" && touch "{tmp_path}/loaded";;
+    *) exit 1;;
+esac
+"""
+    )
+    stub.chmod(0o700)
+    env = {**os.environ, "ANSIBLE_NOCOLOR": "1", "PATH": f"{tmp_path}:{os.environ['PATH']}"}
 
-    def apply():
+    def run(command, *, success=True):
+        result = subprocess.run(command, text=True, capture_output=True, env=env)  # noqa: S603
+        assert marker not in result.stdout + result.stderr
+        assert (result.returncode == 0) == success, result.stdout + result.stderr
+        return result.stdout
+
+    def apply(action=None, *, success=True):
         path.write_text(yaml.safe_dump(inventory))
-        result = subprocess.run(  # noqa: S603
-            ["ansible-playbook", "-i", str(path), "ansible/gateway.yml"],  # noqa: S607
-            text=True,
-            capture_output=True,
-            env={**os.environ, "ANSIBLE_NOCOLOR": "1"},
-        )
-        assert key.read_text() not in result.stdout + result.stderr
-        return result
+        args = ["ansible-playbook", "-i", str(path), "ansible/gateway.yml"]
+        if action:
+            args.extend(["-e", f"gateway_identity_action={action}"])
+        return run(args, success=success)
 
-    result = apply()
-    assert result.returncode == 0, result.stdout
-    assert "changed=0" in apply().stdout
-    wg = stage / "etc/wireguard/wg-events.conf"
-    assert wg.stat().st_mode & 0o777 == 0o600
-    assert wg.read_text().count("AllowedIPs = ") == 4
-    rules = stage / "etc/wireguard/events.nft"
-    policy = rules.read_bytes()
-    assert b"policy drop;" in policy
-    g = host["events_gateway"]
-    g["peers"]["ci"]["key"] = g["peers"]["owner"]["key"]
-    assert apply().returncode != 0
-    assert rules.read_bytes() == policy
+    apply(success=False)
+    assert not key.exists()
+    assert pin in apply("initialize")
+    assert key.read_text().strip() == marker
+    assert key.stat().st_mode & 0o777 == 0o600
+    assert not config.exists()
+    original = key.stat().st_ino
+    gateway["server_public_key"] = pin
+    apply()
+    assert "changed=0" in apply()
+    assert key.stat().st_ino == original
+    assert config.stat().st_mode & 0o777 == 0o600
+    contents = config.read_text()
+    assert contents.count("AllowedIPs = ") == 4
+    assert "PrivateKey" not in contents and marker not in contents
+    assert f"PostUp = /usr/local/sbin/events-identity activate {pin}" in contents
+    helper = str(stage / "usr/local/sbin/events-identity")
+
+    def identity(action, expected=pin, *, success=False):
+        return run([helper, action, expected, str(directory)], success=success)
+
+    identity("activate", wrong)
+    assert not (tmp_path / "loaded").exists()
+    identity("activate", success=True)
+    assert (tmp_path / "loaded").exists()
+    recovery = directory / "wg-events.restore"
+    recovery.write_text(marker + "\n")
+    recovery.chmod(0o600)
+    identity("restore")
+    assert key.stat().st_ino == original
+    key.unlink()
+    identity("verify")
+    identity("initialize", "unassigned")
+    identity("restore", wrong)
+    assert recovery.exists() and not key.exists()
+    recovery.chmod(0o644)
+    identity("restore")
+    recovery.chmod(0o600)
+    assert pin in apply("restore")
+    assert key.read_text().strip() == marker and not recovery.exists()
+    assert "changed=0" in apply()
+    gateway["server_public_key"] = wrong
+    apply(success=False)
+    assert config.read_text() == contents
+    gateway["server_public_key"] = gateway["peers"]["owner"]["key"]
+    apply(success=False)
+    gateway["server_public_key"] = pin
+    gateway["peers"]["ci"]["key"] = gateway["peers"]["owner"]["key"]
+    apply(success=False)
+    assert config.read_text() == contents

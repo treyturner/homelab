@@ -3,6 +3,11 @@
   ansible.builtin.assert:
     that:
       - events_gateway | events_gateway_valid
+      - gateway_key_file is not defined
+      - gateway_identity_action | default('verify') in ['initialize', 'restore', 'verify']
+      - >-
+        (gateway_identity_action | default('verify') == 'initialize') ==
+        (events_gateway.server_public_key is none)
       - >-
         (gateway_stage is not defined and ansible_connection == 'ssh') or
         (gateway_stage is defined and ansible_connection == 'local' and
@@ -24,6 +29,16 @@
   loop:
     - wireguard
     - systemd/system/wg-quick@wg-events.service.d
+
+- name: Create the disposable helper directory
+  when: gateway_stage is defined
+  ansible.builtin.file:
+    path: "{{ gateway_stage }}/usr/local/sbin"
+    state: directory
+    mode: "0700"
+
+- name: Manage the persistent server identity
+  ansible.builtin.include_tasks: identity.yml
 
 - name: Install peer and routing configuration
   vars:
@@ -50,3 +65,10 @@
     enabled: true
     state: started
     daemon_reload: true
+
+- name: Verify the active public key
+  when: gateway_stage is not defined
+  ansible.builtin.command: wg show wg-events public-key
+  register: events_gateway_live
+  changed_when: false
+  failed_when: events_gateway_live.rc != 0 or events_gateway_live.stdout != events_gateway.server_public_key

@@ -1,0 +1,39 @@
+---
+- name: Install target-side identity helper
+  ansible.builtin.copy:
+    src: events-identity
+    dest: "{{ gateway_stage | default('') }}/usr/local/sbin/events-identity"
+    mode: "0700"
+
+- name: Check for an already running gateway
+  when: gateway_stage is not defined
+  ansible.builtin.command: wg show interfaces
+  register: events_gateway_interfaces
+  changed_when: false
+
+- name: Check the active identity before any change
+  when: gateway_stage is not defined and 'wg-events' in events_gateway_interfaces.stdout.split()
+  ansible.builtin.command: wg show wg-events public-key
+  changed_when: false
+  register: events_gateway_current
+  failed_when: >-
+    events_gateway_current.rc != 0 or
+    events_gateway_current.stdout != events_gateway.server_public_key
+
+- name: Check or explicitly initialize or recover the target identity
+  ansible.builtin.command:
+    argv:
+      - "{{ gateway_stage | default('') }}/usr/local/sbin/events-identity"
+      - "{{ gateway_identity_action | default('verify') }}"
+      - "{{ events_gateway.server_public_key | default('unassigned', true) }}"
+      - "{{ gateway_stage | default('') }}/etc/wireguard"
+  register: events_gateway_result
+  changed_when: not events_gateway_result.stdout.startswith('retained ')
+
+- name: Report the gateway public key only
+  ansible.builtin.debug:
+    msg: "{{ events_gateway_result.stdout.split() | last }}"
+
+- name: Finish identity-only operations without configuring the tunnel
+  ansible.builtin.meta: end_host
+  when: gateway_identity_action | default('verify') != 'verify'

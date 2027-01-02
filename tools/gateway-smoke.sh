@@ -18,21 +18,38 @@ for n in 2 3 5; do
 done
 hub() { docker exec -i "${ids[0]}" "$@"; }
 client() { docker exec -i "${ids[2]}" "$@"; }
-for n in 1 2 3 4 5; do
+# Run wg from the test container for the local staging directory.
+export TEST_HUB="${ids[0]}"
+cat > "$tmp/wg" <<'WRAPPER'
+#!/bin/sh
+exec docker exec -i "$TEST_HUB" wg "$@"
+WRAPPER
+chmod 700 "$tmp/wg"
+export PATH="$tmp:$PATH"
+for n in 2 3 4 5; do
   hub wg genkey >"$tmp/$n"
   hub wg pubkey <"$tmp/$n" >"$tmp/$n.pub"
 done
 awk -v dir="$tmp" '
   /vpc_interface:/ {sub("eth1", "eth0")}
-  /key:/ {file=dir "/" (++n+1) ".pub"; getline key < file; $0="            key: " key}
+  /^ +key:/ {file=dir "/" (++n+1) ".pub"; getline key < file; $0="            key: " key}
   {print}
 ' examples/events/gateway.yml >"$tmp/inventory.yml"
-ansible-playbook -i "$tmp/inventory.yml" ansible/gateway.yml \
-  -e "gateway_key_file=$tmp/1 gateway_stage=$tmp/gateway-stage"
 dir="$tmp/gateway-stage/etc/wireguard"
+render() {
+  ansible-playbook -i "$tmp/inventory.yml" ansible/gateway.yml -e "gateway_stage=$tmp/gateway-stage" "$@"
+}
+render -e gateway_identity_action=initialize
+hub wg pubkey <"$dir/wg-events.key" >"$tmp/1.pub"
+sed -i "s|server_public_key: null|server_public_key: $(cat "$tmp/1.pub")|" "$tmp/inventory.yml"
+render
+hub sh -c 'umask 077; cat >/etc/wireguard/wg-events.key' <"$dir/wg-events.key"
+hub sh -c 'cat >/usr/local/sbin/events-identity && chmod 700 /usr/local/sbin/events-identity' \
+  <"$tmp/gateway-stage/usr/local/sbin/events-identity"
 hub nft -f - <"$dir/events.nft"
 hub nft -f - <"$dir/events.nft"
 hub sh -c 'umask 077; cat >/etc/wireguard/wg-events.conf; wg-quick up wg-events' <"$dir/wg-events.conf"
+test "$(hub wg show wg-events public-key)" = "$(cat "$tmp/1.pub")"
 docker exec -d "${ids[1]}" nc -lk 22
 docker exec -d "${ids[1]}" nc -lk 80
 docker exec -d "${ids[0]}" nc -lk 22

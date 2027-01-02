@@ -1,7 +1,7 @@
 [Interface]
 Address = {{ g.tunnel }}/32
 ListenPort = {{ g.port }}
-PrivateKey = {{ lookup('ansible.builtin.file', gateway_key_file) }}
+PostUp = /usr/local/sbin/events-identity activate {{ g.server_public_key }}
 {% for peer in g.peers.values() %}
 
 [Peer]
