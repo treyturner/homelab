@@ -129,6 +129,55 @@ VPC source before switching real CI. Test denial of
 other commands, actual deployment and admin recovery before retiring prior
 listeners. Web serving must continue without this gateway.
 
+## Selected clients behind a site firewall
+
+Optional. Leave `site` absent for the original relay-only policy. To add
+selected clients, give the existing relay peer a second, unused tunnel /32.
+Add this mapping alongside `peers` under `events_gateway`. The following
+example uses the synthetic addresses above.
+
+```yaml
+site:
+  ip: 10.61.0.7
+  ui_ports: [3000, 8080]
+  services:
+    - {host: 10.60.0.3, port: 22}
+```
+
+The original relay address keeps its own rules. Both sources use one
+WireGuard key. The gateway trusts the site firewall to select clients.
+They do not gain owner SSH access to the gateway. Only the named tunnel
+UI ports and exact VPC TCP pairs are allowed from the second address.
+Use an empty list for either unneeded group. Each VPC service must be a
+private host reached over the configured VPC interface. Adding a pair
+does not authorize other ports or grant access to other peers. The VPC
+target sees the gateway address. Keep end-to-end authentication and
+restrict service access at the target. LAN access to the tunnel is not
+end-to-end encryption. Use trusted segments or application TLS.
+
+1. Check for address conflicts at both ends. Back up the site firewall
+   rules and inventory. Start with a source alias of reserved client
+   addresses and exact destination/port passes before general rules on
+   **each** filtering interface. Block all other client traffic to the
+   tunnel and VPC prefixes. Check earlier floating/group rules, default
+   gateway and state handling. Guard against fallback through any WAN.
+2. On the site firewall, add only required remote /32 destinations to the
+   tunnel peer and routes. Translate permitted client flows on tunnel
+   egress to the second /32 before automatic NAT. Do not translate local
+   relay traffic. Do not add the client networks or a default route at
+   the gateway. No reverse route to the LAN is needed.
+3. During an approved window, apply from independent management access.
+   Check both relay addresses in WireGuard and their exact host routes.
+   Test selected and excluded clients on each segment, mismatched ports,
+   gateway SSH denial, return traffic and no reverse initiation. Verify
+   WAN isolation with the route unavailable. Confirm ongoing logging
+   and independent admin access. Check the gateway firewall in addition
+   to the site firewall. A shared source address hides individual clients.
+4. For revocation, block the site paths and remove the affected states,
+   then remove `site` and reapply. Verify the second /32 and routes are
+   gone and the original relay still works. Undo only the corresponding
+   site NAT and routes. Keep the original peer and recovery access.
+
 ## Reproduce the routing test
 
 Use a disposable Linux Docker daemon with WireGuard support and an unused

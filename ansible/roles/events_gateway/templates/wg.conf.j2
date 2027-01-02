@@ -2,9 +2,9 @@
 Address = {{ g.tunnel }}/32
 ListenPort = {{ g.port }}
 PostUp = wg set %i private-key /etc/wireguard/wg-events.key
-{% for peer in g.peers.values() %}
+{% for name, peer in g.peers.items() %}
 
 [Peer]
 PublicKey = {{ peer.key }}
-AllowedIPs = {{ peer.ip }}/32
+AllowedIPs = {{ peer.ip }}/32{{ ", " ~ g.site.ip ~ "/32" if name == "relay" and g.site is defined else "" }}
 {% endfor %}

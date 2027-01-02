@@ -16,7 +16,15 @@ def run(*args):
 
 
 def bindings():
-    return dict(line.split() for line in run(WG, "show", DEV, "allowed-ips").splitlines())
+    result = {}
+    for line in run(WG, "show", DEV, "allowed-ips").splitlines():
+        key, *addresses = line.replace(",", " ").split()
+        result[key] = set(addresses) - {"(none)"}
+    return result
+
+
+def set_addresses(key, addresses):
+    run(WG, "set", DEV, "peer", key, "allowed-ips", ",".join(sorted(addresses)))
 
 
 def policy():
@@ -35,30 +43,36 @@ def reconcile(gateway):
     ):
         return "restart"
 
-    desired = {p["key"]: p["ip"] + "/32" for p in gateway["peers"].values()}
+    peers = gateway["peers"]
+    desired = {p["key"]: {p["ip"] + "/32"} for p in peers.values()}
+    if "site" in gateway:
+        desired[peers["relay"]["key"]].add(gateway["site"]["ip"] + "/32")
     current = bindings()
     routes = {
         route["dst"] + "/32"
         for route in json.loads(run(IP, "-j", "-4", "route", "show", "dev", DEV))
         if "/" not in route["dst"] and route["dst"] != "default"
     }
-    wanted = set(desired.values())
+    wanted = set().union(*desired.values())
     # Reassert the dedicated table atomically, even after an interrupted template write.
     before = policy()
 
     # Never grant a reassigned address its new privileges while the old peer owns it.
     run(NFT, "-c", "-f", RULES)
-    for key, address in current.items():
-        if desired.get(key) != address:
+    for key, previous in current.items():
+        keep = previous & desired.get(key, set())
+        if not keep:
             run(WG, "set", DEV, "peer", key, "remove")
+        elif keep != previous:
+            set_addresses(key, keep)
     run(NFT, "-f", RULES)
-    for address in (routes - wanted).intersection(current.values()):
+    for address in (routes - wanted) & set().union(*current.values()):
         run(IP, "route", "del", address, "dev", DEV)
     for address in wanted - routes:
         run(IP, "route", "add", address, "dev", DEV)
-    for key, address in desired.items():
-        if current.get(key) != address:
-            run(WG, "set", DEV, "peer", key, "allowed-ips", address)
+    for key, assigned in desired.items():
+        if not assigned <= current.get(key, set()):
+            set_addresses(key, assigned)
     if bindings() != desired:
         raise SystemExit("Peer reconciliation failed")
     if current == desired and wanted <= routes and before == policy():

@@ -156,6 +156,44 @@ if hub wg show wg-events peers | grep -Fx "$second"; then exit 1; fi
 probe
 test "$(desktop_handshake)" = "$before"
 echo "Concurrent owner access passed. Laptop revoked without a desktop re-handshake."
+# Reuse the revoked test laptop as a relay with a second, translated source.
+# Change only the relay key before establishing the baseline session.
+sed -i "/relay:/,/key:/s|key: .*|key: $second|" "$tmp/inventory.yml"
+laptop wg set laptop0 peer "$pin" remove
+laptop wg set laptop0 peer "$pin" endpoint 192.0.2.5:51820 allowed-ips 10.61.0.1/32
+laptop ip address add 10.61.0.5/32 dev laptop0
+laptop ip address add 10.61.0.7/32 dev laptop0
+apply_peers
+relay_get() {
+  laptop curl --interface "10.61.0.$1" --noproxy '*' -fsS --max-time 3 "http://10.61.0.1:$2/" >/dev/null
+}
+relay_handshake() {
+  hub wg show wg-events latest-handshakes | awk -v peer="$second" '$1 == peer {print $2}'
+}
+relay_get 5 1514
+relay_before=$(relay_handshake)
+test "$relay_before" -gt 0
+if relay_get 7 8080 2>/dev/null; then exit 1; fi
+cat >>"$tmp/inventory.yml" <<'EOF'
+        site:
+          ip: 10.61.0.7
+          ui_ports: [8080]
+          services: [{host: 10.60.0.3, port: 22}]
+EOF
+apply_peers
+relay_get 7 8080
+relay_get 5 1514
+if relay_get 5 8080 2>/dev/null; then exit 1; fi
+if relay_get 7 1514 2>/dev/null; then exit 1; fi
+apply_peers unchanged
+sed -i '/^        site:/,$d' "$tmp/inventory.yml"
+apply_peers
+relay_get 5 1514
+if relay_get 7 8080 2>/dev/null; then exit 1; fi
+test -z "$(hub ip route show 10.61.0.7/32)"
+test "$(relay_handshake)" = "$relay_before"
+probe
+echo "Site access added and removed without resetting the relay"
 # Failed candidate checks must leave the separately installed instance serving.
 mv "$dir/wg-events.key" "$tmp/retained"
 if render >"$tmp/missing" 2>&1; then exit 1; fi
