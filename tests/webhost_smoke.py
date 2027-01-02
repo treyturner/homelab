@@ -46,7 +46,8 @@ def certificates(tmp, web, receiver):
         tls = root / "etc/web-telemetry/tls"
         (tls / "ca.crt").write_bytes(ca.read_bytes())
         ext = tmp / "ext"
-        ext.write_text(f"subjectAltName=DNS:{host},IP:127.0.0.1\n")
+        purpose = "clientAuth" if root == web else "serverAuth"
+        ext.write_text(f"subjectAltName=DNS:{host},IP:127.0.0.1\nextendedKeyUsage={purpose}\n")
         run(
             "openssl",
             "req",
@@ -323,19 +324,41 @@ def events_path(tmp, web):
 
     try:
         compose("up", "-d", "--wait")
-        for _ in range(90):
-            try:
-                query('{device="web"}')
-                break
-            except subprocess.CalledProcessError:
-                time.sleep(1)
-        else:
-            pytest.fail("Grafana / Loki unavailable")
-        # Reject an absent certificate and a client from an unrelated issuer.
         compose(
             "exec",
             "-T",
-            "vector",
+            "grafana",
+            "curl",
+            "-fsS",
+            "--retry-all-errors",
+            "--retry",
+            "45",
+            "--retry-delay",
+            "2",
+            "http://127.0.0.1:3000/api/health",
+        )
+        # A valid client must pass the very same server verification as both denials.
+        handshake = [
+            "exec",
+            "-T",
+            "sender",
+            "openssl",
+            "s_client",
+            "-tls1_2",
+            "-brief",
+            "-verify_ip",
+            "127.0.0.1",
+            "-verify_return_error",
+            "-CAfile",
+            "/etc/vector/tls/ca.crt",
+            "-connect",
+            "127.0.0.1:6514",
+        ]
+        compose(*handshake, "-cert", "/etc/vector/tls/peer.crt", "-key", "/etc/vector/tls/peer.key")
+        compose(
+            "exec",
+            "-T",
+            "sender",
             "openssl",
             "req",
             "-x509",
@@ -349,29 +372,16 @@ def events_path(tmp, web):
             "-days",
             "1",
             "-keyout",
-            "/data/other.key",
+            "/var/lib/vector/other.key",
             "-out",
-            "/data/other.crt",
+            "/var/lib/vector/other.crt",
         )
-        for extra in ([], ["-cert", "/data/other.crt", "-key", "/data/other.key"]):
+        for extra in (
+            [],
+            ["-cert", "/var/lib/vector/other.crt", "-key", "/var/lib/vector/other.key"],
+        ):
             with pytest.raises(subprocess.CalledProcessError):
-                compose(
-                    "exec",
-                    "-T",
-                    "vector",
-                    "openssl",
-                    "s_client",
-                    "-tls1_2",
-                    "-brief",
-                    "-verify_ip",
-                    "127.0.0.1",
-                    "-verify_return_error",
-                    "-CAfile",
-                    "/ca.crt",
-                    "-connect",
-                    "127.0.0.1:6514",
-                    *extra,
-                )
+                compose(*handshake, *extra)
         (web / "var/log/webhost/backup.log").write_text("backup success\n" + MARKER + "\n")
         with (web / "var/log/webhost/deploy.log").open("a") as stream:
             print("deploy", "a" * 40, "0", file=stream)
