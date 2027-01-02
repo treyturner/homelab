@@ -1,0 +1,11 @@
+---
+events_log_days: 30
+events_trace_days: 30
+events_metrics_days: 90
+events_size_gib: 25
+events_targets_mib: {loki: 10240, prometheus: 5120, tempo: 2048}
+events_probe_seconds: 60
+events_metrics_seconds: 30
+events_local: "{{ events_stage is defined }}"
+events_base: "{{ events_stage | default('/etc/events') }}"
+events_store: "{{ events_stage + '/store' if events_stage is defined else '/srv/events' }}"

@@ -39,6 +39,7 @@ def validate_workflow(text: str) -> None:
         'echo "Testing $EXPECTED_SHA"',
         "WEBHOST_SMOKE=1 make check",
         "bash tools/development-smoke.sh",
+        "bash tools/events-storage-smoke.sh",
     ]
 
 

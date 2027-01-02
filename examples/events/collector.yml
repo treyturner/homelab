@@ -1,0 +1,10 @@
+---
+collectors:
+  hosts:
+    metrics.example.invalid:
+      ansible_connection: local
+      events_private_ip: 127.0.0.1
+      events_admin_ip: 127.0.0.1
+      events_devices: [router, storage, nas]
+      events_http_checks:
+        - {name: Test, url: "http://127.0.0.1:9090/-/ready"}

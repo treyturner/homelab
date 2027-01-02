@@ -30,7 +30,7 @@ def gateway_valid(g):
         and g["vpc_interface"] != "wg-events"
         and isinstance(g["port"], int)
         and 1024 <= g["port"] <= 65535
-        and g["port"] not in (1514, 6514)
+        and g["port"] not in (1514, 4318, 6514)
     )
 
 

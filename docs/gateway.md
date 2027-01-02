@@ -58,3 +58,5 @@ project virtual environment active. It stages the playbook with fresh
 keys and exercises real kernel tunnels on an internal network. It checks
 TCP policy and peer revocation. Real provider routing, SSH accounts,
 reboot, client configuration and resolver behavior need private verification.
+
+See [fleet observability](events.md) for private services and storage.

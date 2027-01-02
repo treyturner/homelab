@@ -1,0 +1,79 @@
+---
+- name: Validate Compose
+  ansible.builtin.command: docker compose -f /etc/events/compose.yaml config --quiet
+  changed_when: false
+
+- name: Install mount-bound supervision
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.text }}"
+  register: events_units
+  loop:
+    - name: events.service
+      text: |
+        [Unit]
+        Description=Private fleet observability
+        BindsTo=srv-events.mount docker.service wg-quick@wg-events.service
+        PartOf=docker.service wg-quick@wg-events.service
+        After=srv-events.mount docker.service wg-quick@wg-events.service
+        [Service]
+        WorkingDirectory=/etc/events
+        StandardOutput=null
+        StandardError=null
+        ExecStartPre=/usr/local/sbin/events-disk check {{ events_disk_args }}
+        ExecStart=/usr/bin/docker compose up --force-recreate --abort-on-container-exit
+        ExecStop=/usr/bin/docker compose down --timeout 25
+        Restart=always
+        RestartSec=30
+        TimeoutStopSec=180
+        [Install]
+        WantedBy=multi-user.target
+    - name: events-pressure.service
+      text: |
+        [Service]
+        Type=oneshot
+        ExecStart=/bin/sh -ec 'events-disk check {{ events_disk_args }} || systemctl stop events'
+    - name: events-pressure.timer
+      text: |
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=1min
+        AccuracySec=5s
+        [Install]
+        WantedBy=timers.target
+
+- name: Start guarded services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    daemon_reload: true
+    state: >-
+      {{ "restarted" if events_units.changed or events_config.changed
+         or events_secrets.changed else "started" }}
+  loop: [events-pressure.timer, events.service]
+
+- name: Wait for private services
+  ansible.builtin.uri:
+    url: "{{ item }}"
+    use_proxy: false
+  register: events_ready
+  retries: 45
+  delay: 4
+  until: events_ready.status == 200
+  loop:
+    - http://127.0.0.1:9598/metrics
+    - http://127.0.0.1:12345/-/ready
+    - http://127.0.0.1:3100/ready
+    - http://127.0.0.1:3200/ready
+    - http://127.0.0.1:9090/-/ready
+    - "http://{{ events_admin_ip }}:3000/api/health"
+    - "http://{{ events_admin_ip }}:8080/health"
+
+- name: Verify all services remain active together
+  ansible.builtin.command: docker compose -f /etc/events/compose.yaml ps --status running --services
+  register: events_active
+  changed_when: false
+  failed_when: >-
+    events_active.stdout_lines | sort !=
+    ['alloy', 'grafana', 'loki', 'prometheus', 'status', 'tempo', 'vector']

@@ -1,0 +1,97 @@
+data_dir: /data
+sources:
+  tcp:
+    type: syslog
+    mode: tcp
+    address: "{{ events_admin_ip }}:1514"
+    max_length: 4096
+  udp:
+    type: syslog
+    mode: udp
+    address: "{{ events_admin_ip }}:1514"
+    max_length: 4096
+  web:
+    type: vector
+    address: "{{ events_private_ip }}:6514"
+    tls:
+      enabled: true
+      verify_certificate: true
+      ca_file: /ca.crt
+      crt_file: /peer.crt
+      key_file: /peer.key
+  host:
+    type: host_metrics
+    collectors: [cpu, memory, load, filesystem]
+    scrape_interval_secs: {{ events_metrics_seconds }}
+  internal:
+    type: internal_metrics
+    scrape_interval_secs: {{ events_metrics_seconds }}
+transforms:
+  collector:
+    type: remap
+    inputs: [host]
+    source: |
+      .tags.host = "collector"
+  web_samples:
+    type: remap
+    inputs: [received]
+    drop_on_abort: true
+    drop_on_error: true
+    source: |
+      if !includes(["memory_available_bytes","memory_oom_kill_events_total",
+                    "memory_swap_free_bytes","load1","logical_cpus"], .name) { abort }
+      .value = .gauge.value || .counter.value
+  web_metrics:
+    type: log_to_metric
+    inputs: [web_samples]
+    metrics:
+      - type: gauge
+        field: value
+        namespace: host
+        name: "{% raw %}{{ name }}{% endraw %}"
+        tags: {host: web}
+  infra:
+    type: remap
+    inputs: [tcp, udp]
+    drop_on_error: true
+    drop_on_abort: true
+    source: |
+      if !includes({{ events_devices | to_json }}, .hostname) { abort }
+      if !includes(["kern","daemon","syslog","user","local0","local1"], .facility) { abort }
+      line = string!(.message)
+      if match(string!(.appname), r'(?i)filterlog|dhcp|kea|unbound|dnsmasq|query|mail|http|nginx|caddy|prompt|omniroute') { abort }
+      line = replace(line, r'(?i)(bearer\s+|password|secret|token|api[-_]?key|authorization|cookie).*', "[redacted]")
+      . = {"device":.hostname,"facility":.facility,"severity":.severity,
+           "observed":.timestamp,"program":.appname,"message":line,"timestamp":now()}
+  bounded:
+    type: throttle
+    inputs: [infra]
+    threshold: 200
+    window_secs: 1000
+    key_field: "{% raw %}{{ device }}{% endraw %}"
+  received:
+    type: remap
+    inputs: [web]
+    drop_on_error: true
+    drop_on_abort: true
+    source: |
+      if exists(.revision) && !match(string!(.revision), r'^[0-9a-f]{40}$') { abort }
+      . = {"device":"web","site":.site,"status":.status,"latency_ms":.latency_ms,
+           "kind":.kind,"backup":.backup,"revision":.revision,"exit":.exit,"observed":.timestamp,
+           "name":.name,"gauge":.gauge,"counter":.counter,"timestamp":now()}
+sinks:
+  backend:
+    type: loki
+    inputs: [bounded, received]
+    endpoint: http://127.0.0.1:3100
+    labels:
+      device: "{% raw %}{{ device }}{% endraw %}"
+    encoding: {codec: json}
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest
+  metrics:
+    type: prometheus_exporter
+    inputs: [collector, web_metrics, internal]
+    address: 127.0.0.1:9598

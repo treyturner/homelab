@@ -1,0 +1,72 @@
+---
+- name: Require a dedicated host or isolated render
+  ansible.builtin.assert:
+    that:
+      - >-
+        (events_stage is defined and ansible_connection == 'local' and
+        events_stage is match('^/[-a-zA-Z0-9_./]+/events-stage$') and '..' not in events_stage)
+        or (events_stage is not defined and ansible_connection == 'ssh' and
+        events_private_ip is match('^10[.][0-9.]+$') and events_admin_ip is match('^10[.][0-9.]+$'))
+      - events_size_gib | int >= 1
+      - events_http_checks | length > 0
+      - events_devices | length > 0
+      - events_kit is abs
+      - >-
+        events_time_clients is not defined or
+        (events_time_clients | length > 0 and
+        events_time_clients | reject("match", "^10[.][0-9.]+$") | list | length == 0)
+
+- name: Provision bounded storage and dedicated runtime
+  when: events_stage is not defined
+  ansible.builtin.include_tasks: storage.yml
+
+- name: Create restricted configuration directory
+  ansible.builtin.file:
+    path: "{{ events_base }}"
+    state: directory
+    mode: "0700"
+
+- name: Create service data directories only after mounting
+  ansible.builtin.file:
+    path: "{{ events_store }}/{{ item }}"
+    state: directory
+    owner: "{{ omit if events_stage is defined else '10001' }}"
+    mode: "0700"
+  loop: [grafana, prometheus, loki, tempo, vector, status, alloy]
+
+- name: Copy protected inputs
+  ansible.builtin.copy:
+    src: "{{ events_kit }}/{{ item }}"
+    dest: "{{ events_base }}/{{ item }}"
+    owner: "{{ omit if events_stage is defined else '10001' }}"
+    mode: "0400"
+  loop: [admin-password, ca.crt, peer.crt, peer.key]
+  no_log: true
+  diff: false
+  register: events_secrets
+
+- name: Render the bounded collector
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ events_base }}/{{ item }}"
+    mode: "0644"
+  loop:
+    - compose.yaml
+    - grafana.yaml
+    - dashboard.yaml
+    - fleet.json
+    - prometheus.yaml
+    - tempo.yaml
+    - loki.yaml
+    - vector.yaml
+    - status.yaml
+    - config.alloy
+  register: events_config
+
+- name: Manage guarded service
+  when: events_stage is not defined
+  ansible.builtin.include_tasks: start.yml
+
+- name: Serve selected private clocks when requested
+  when: events_stage is not defined and events_time_clients is defined
+  ansible.builtin.include_tasks: time.yml
