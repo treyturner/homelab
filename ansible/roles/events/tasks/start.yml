@@ -22,6 +22,9 @@
         StandardOutput=null
         StandardError=null
         ExecStartPre=/usr/local/sbin/events-disk check {{ events_disk_args }}
+        {% if events_image_disk is defined %}
+        ExecStartPre=/usr/local/sbin/events-disk image-cache {{ events_image_disk }}
+        {% endif %}
         ExecStart=/usr/bin/docker compose up --force-recreate --abort-on-container-exit
         ExecStop=/usr/bin/docker compose down --timeout 25
         Restart=always

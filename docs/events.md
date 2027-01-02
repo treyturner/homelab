@@ -132,6 +132,21 @@ OOM counters. Sustained rereads and slow responses can indicate cache
 thrashing even with spare host RAM and no OOM kills. Check the smaller
 services too before admitting real traffic.
 
+On a dedicated host with unusually large root disk read-ahead, inspect
+`findmnt -no SOURCE -T /var/lib/containerd` and `lsblk -o NAME,TYPE,RA`.
+If file refaults drive sustained reads, set `events_image_disk` in private
+inventory to the whole disk name (for example `vda`). This opts into a
+**disk-wide** 128 KiB read-ahead ceiling before each collector start.
+Record the original `blockdev --getra` sector count first. Smaller settings
+are left alone. Only a simple root partition shared by Docker and containerd
+is supported. The telemetry loop device keeps its own settings.
+
+Omit the variable to leave disk settings unmanaged. For rollback, remove
+the variable and restore the recorded sector count with
+`sudo blockdev --setra "$ORIGINAL_SECTORS" "$DEVICE"` before applying.
+Restart the collector for changed settings to affect existing mappings.
+Verify idle reads and real queries after startup.
+
 Data and WALs use one sparse 25 GiB ext4 image
 on ext4. Keep at least 7 GiB inside for compaction and bursts. Start with
 30 days for logs and traces, 90 for metrics. Prometheus also uses a 5 GiB
