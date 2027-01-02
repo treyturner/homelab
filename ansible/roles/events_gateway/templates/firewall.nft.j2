@@ -2,6 +2,7 @@
 {% set owners = g.peers | dict2items | selectattr('key', 'match', '^owner(?:-|$)') | map(attribute='value.ip') | list %}
 {% set admins = '{ ' ~ (owners + [g.peers.operator.ip]) | join(', ') ~ ' }' %}
 {% set targets = '{ ' ~ ([g.web] + g.other_admin_hosts) | join(', ') ~ ' }' %}
+{% set site = g.site | default({"ui_ports": [], "services": []}) %}
 destroy table inet events
 table inet events {
  chain input {
@@ -11,6 +12,9 @@ table inet events {
   iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.tunnel }} tcp dport 1514 accept
   iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.tunnel }} udp dport 1514 accept
   iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.vpc }} udp dport 123 accept
+{% for port in site.ui_ports %}
+  iifname "wg-events" ip saddr {{ site.ip }} ip daddr {{ g.tunnel }} tcp dport {{ port }} accept
+{% endfor %}
   iifname "wg-events" drop
   iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} udp dport 123 accept
   iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} tcp dport { 4318, 6514 } accept
@@ -23,9 +27,16 @@ table inet events {
   iifname "wg-events" oifname "{{ g.vpc_interface }}" ip saddr {{ g.peers.ci.ip }} ip daddr {{ g.web }} tcp dport 22 ct state new,established accept
   iifname "{{ g.vpc_interface }}" oifname "wg-events" ip saddr {{ targets }} ip daddr {{ admins }} tcp sport 22 ct state established accept
   iifname "{{ g.vpc_interface }}" oifname "wg-events" ip saddr {{ g.web }} ip daddr {{ g.peers.ci.ip }} tcp sport 22 ct state established accept
+{% for service in site.services %}
+  iifname "wg-events" oifname "{{ g.vpc_interface }}" ip saddr {{ site.ip }} ip daddr {{ service.host }} tcp dport {{ service.port }} ct state new,established accept
+  iifname "{{ g.vpc_interface }}" oifname "wg-events" ip saddr {{ service.host }} ip daddr {{ site.ip }} tcp sport {{ service.port }} ct state established accept
+{% endfor %}
  }
  chain nat {
   type nat hook postrouting priority srcnat; policy accept;
   iifname "wg-events" oifname "{{ g.vpc_interface }}" ip daddr {{ targets }} tcp dport 22 snat ip to {{ g.vpc }}
+{% for service in site.services if service.port != 22 or service.host not in [g.web] + g.other_admin_hosts %}
+  iifname "wg-events" oifname "{{ g.vpc_interface }}" ip saddr {{ site.ip }} ip daddr {{ service.host }} tcp dport {{ service.port }} snat ip to {{ g.vpc }}
+{% endfor %}
  }
 }

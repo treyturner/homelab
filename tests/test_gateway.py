@@ -2,6 +2,7 @@
 
 import base64
 import os
+import runpy
 import subprocess
 from pathlib import Path
 
@@ -124,6 +125,48 @@ esac
     assert laptop["key"] in config.read_text()
     assert key.read_text().strip() == marker
     contents = config.read_text()
+    service = {"host": gateway["web"], "port": 22}
+    site = {"ip": "10.61.0.7", "ui_ports": [3000, 8080], "services": [service]}
+    gateway["site"] = site
+    apply()
+    assert "changed=0" in apply()
+    assert "AllowedIPs = 10.61.0.5/32, 10.61.0.7/32" in config.read_text()
+    assert "ip saddr 10.61.0.7 ip daddr 10.60.0.3 tcp dport 22" in rules.read_text()
+    assert (
+        "ip saddr 10.60.0.3 ip daddr 10.61.0.7 tcp sport 22 ct state established"
+        in rules.read_text()
+    )
+    del gateway["site"]
+    apply()
+    assert config.read_text() == contents and site["ip"] not in rules.read_text()
     peers["ci"]["key"] = laptop["key"]
     apply(success=False)
     assert config.read_text() == contents
+
+
+def test_site_grants():
+    gateway_valid = runpy.run_path("ansible/roles/events_gateway/filter_plugins/gateway.py")[
+        "gateway_valid"
+    ]
+
+    gateway = yaml.safe_load(Path("examples/events/gateway.yml").read_text())["gateways"]["hosts"][
+        "hub.example.invalid"
+    ]["events_gateway"]
+    service = {"host": "10.60.0.12", "port": 443}
+    site = {"ip": "10.61.0.7", "ui_ports": [], "services": [service]}
+    assert gateway_valid(dict(gateway, site=site))
+    for change in [
+        {"ip": gateway["peers"]["relay"]["ip"]},
+        {"ip": gateway["web"]},
+        {"ui_ports": [22]},
+        {"ui_ports": [1514]},
+        {"services": []},
+        {"services": [service, service]},
+        {"services": [dict(service, host=gateway["vpc"])]},
+        {"services": [dict(service, host=gateway["peers"]["ci"]["ip"])]},
+        {"services": [dict(service, host="192.0.2.3")]},
+        {"services": [dict(service, port=True)]},
+        {"services": [dict(service, port=65536)]},
+        {"services": [dict(service, protocol="udp")]},
+    ]:
+        assert not gateway_valid(dict(gateway, site={**site, **change}))
