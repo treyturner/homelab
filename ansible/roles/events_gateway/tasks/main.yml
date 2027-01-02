@@ -1,0 +1,52 @@
+---
+- name: Require four distinct peers and private routes
+  ansible.builtin.assert:
+    that:
+      - events_gateway | events_gateway_valid
+      - >-
+        (gateway_stage is not defined and ansible_connection == 'ssh') or
+        (gateway_stage is defined and ansible_connection == 'local' and
+        gateway_stage is match('^/[-a-zA-Z0-9_./]+/gateway-stage$') and '..' not in gateway_stage)
+
+- name: Install gateway dependencies on the dedicated Ubuntu host
+  when: gateway_stage is not defined
+  ansible.builtin.apt:
+    name: [wireguard-tools, nftables]
+    state: present
+    update_cache: true
+    cache_valid_time: 86400
+
+- name: Prepare private configuration
+  ansible.builtin.file:
+    path: "{{ gateway_stage | default('') }}/etc/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - wireguard
+    - systemd/system/wg-quick@wg-events.service.d
+
+- name: Install peer and routing configuration
+  vars:
+    g: "{{ events_gateway }}"
+  ansible.builtin.template:
+    src: "{{ item.src }}.j2"
+    dest: "{{ gateway_stage | default('') }}/etc/{{ item.dest }}"
+    mode: "0600"
+  loop:
+    - {src: firewall.nft, dest: wireguard/events.nft}
+    - {src: preflight.conf, dest: systemd/system/wg-quick@wg-events.service.d/policy.conf}
+    - {src: wg.conf, dest: wireguard/wg-events.conf}
+  no_log: true
+  diff: false
+  notify: Apply private gateway
+
+- name: Apply policy before checking service state
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure gateway starts after boot
+  when: gateway_stage is not defined
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg-events
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -1,0 +1,10 @@
+[Interface]
+Address = {{ g.tunnel }}/32
+ListenPort = {{ g.port }}
+PrivateKey = {{ lookup('ansible.builtin.file', gateway_key_file) }}
+{% for peer in g.peers.values() %}
+
+[Peer]
+PublicKey = {{ peer.key }}
+AllowedIPs = {{ peer.ip }}/32
+{% endfor %}

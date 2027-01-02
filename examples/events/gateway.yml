@@ -1,0 +1,25 @@
+---
+gateways:
+  hosts:
+    hub.example.invalid:
+      ansible_connection: local
+      events_gateway:
+        vpc_interface: eth1
+        vpc: 10.60.0.2
+        web: 10.60.0.3
+        other_admin_hosts: [10.60.0.4]
+        tunnel: 10.61.0.1
+        port: 51820
+        peers:
+          owner:
+            ip: 10.61.0.2
+            key: EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          operator:
+            ip: 10.61.0.3
+            key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=
+          ci:
+            ip: 10.61.0.4
+            key: CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA=
+          relay:
+            ip: 10.61.0.5
+            key: DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA=

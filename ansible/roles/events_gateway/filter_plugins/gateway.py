@@ -1,0 +1,39 @@
+"""Validate inventory before interpolating any network policy."""
+
+import base64
+import ipaddress
+import re
+
+
+def gateway_valid(g):
+    peers = g["peers"]
+    if set(peers) != {"owner", "operator", "ci", "relay"}:
+        return False
+    addresses = [
+        g["vpc"],
+        g["web"],
+        g["tunnel"],
+        *g["other_admin_hosts"],
+        *(p["ip"] for p in peers.values()),
+    ]
+    for address in addresses:
+        if not isinstance(address, str) or ipaddress.IPv4Address(
+            address
+        ) not in ipaddress.ip_network("10.0.0.0/8"):
+            return False
+    keys = {base64.b64decode(p["key"], validate=True) for p in peers.values()}
+    return bool(
+        len(addresses) == len(set(addresses))
+        and len(keys) == len(peers)
+        and all(len(k) == 32 and any(k) for k in keys)
+        and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]{0,14}", g["vpc_interface"])
+        and g["vpc_interface"] != "wg-events"
+        and isinstance(g["port"], int)
+        and 1024 <= g["port"] <= 65535
+        and g["port"] not in (1514, 6514)
+    )
+
+
+class FilterModule:
+    def filters(self):
+        return {"events_gateway_valid": gateway_valid}

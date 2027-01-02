@@ -1,0 +1,7 @@
+[Unit]
+After=nftables.service
+
+[Service]
+ExecStartPre=/usr/sbin/nft -f /etc/wireguard/events.nft
+ExecStartPre=/usr/sbin/sysctl -q -w net.ipv4.ip_forward=1
+ExecStopPost=/usr/sbin/sysctl -q -w net.ipv4.ip_forward=0
