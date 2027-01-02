@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hosted disposable Ubuntu only. Fixed public RFC 7748 section 6.1 test
-# vectors, confined to two disconnected namespaces. No key generation.
+# Hosted disposable Ubuntu only. Fixed public RFC 7748 sections 5.2 and 6.1 test
+# vectors, confined to isolated namespaces. No key generation.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 sudo apt-get update -qq
@@ -20,12 +20,14 @@ done
 sudo test ! -e /usr/local/sbin/events-identity
 hub() { sudo ip netns exec wg-test-hub "$@"; }
 client() { sudo ip netns exec wg-test-client "$@"; }
+laptop() { sudo ip netns exec wg-test-laptop "$@"; }
 cleanup() {
   if (( $? != 0 )); then
     sudo journalctl -u "$unit" -n 40 --no-pager || true
   fi
   sudo systemctl stop "$unit" || true
   sudo ip netns pids wg-test-hub | xargs -r sudo kill || true
+  sudo ip netns del wg-test-laptop || true
   sudo ip netns del wg-test-client || true
   sudo ip netns del wg-test-hub || true
   sudo rm -f "$drop"/{00-test,policy}.conf
@@ -95,6 +97,64 @@ probe() {
 probe
 render | grep 'changed=0'
 probe
+# A second published scalar from RFC 7748 section 5.2, never a deployable key.
+printf %s a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4 |
+  perl -ne 'print pack "H*", $_' | base64 >"$tmp/laptop"
+second=$(wg pubkey <"$tmp/laptop")
+sudo ip netns add wg-test-laptop
+hub ip link add test2 type veth peer name test3 netns wg-test-laptop
+hub ip address add 192.0.2.5/30 dev test2
+hub ip link set test2 up
+laptop ip address add 192.0.2.6/30 dev test3
+laptop ip link set test3 up
+laptop ip link add laptop0 type wireguard
+laptop wg set laptop0 private-key "$tmp/laptop" peer "$pin" endpoint 192.0.2.5:51820 \
+  allowed-ips 10.61.0.1/32
+laptop ip address add 10.61.0.6/32 dev laptop0
+laptop ip link set laptop0 up
+laptop ip route add 10.61.0.1/32 dev laptop0
+apply_peers() {
+  render
+  sudo install -m 0600 "$dir"/{wg-events.conf,events.nft} "$active"/
+  .venv/bin/python -c 'import json,sys,yaml
+g = yaml.safe_load(open(sys.argv[1]))["gateways"]["hosts"]["hub.example.invalid"]["events_gateway"]
+print(json.dumps(g))' "$tmp/inventory.yml" |
+    hub python3 -I ansible/roles/events_gateway/files/peers.py | grep -x "${1:-updated}"
+}
+desktop_handshake() {
+  hub wg show wg-events latest-handshakes | awk -v peer="$peer" '$1 == peer {print $2}'
+}
+before=$(desktop_handshake)
+test "$before" -gt 0
+sed -i 's/owner:/owner-desktop:/' "$tmp/inventory.yml"
+cat >>"$tmp/inventory.yml" <<EOF
+          owner-laptop:
+            ip: 10.61.0.6
+            key: $second
+EOF
+apply_peers
+hub ip route add 10.61.0.9/32 dev wg-events
+apply_peers unchanged
+hub ip route show 10.61.0.9/32 | grep 'dev wg-events'
+hub nft add rule inet events input tcp dport 1514 drop
+apply_peers updated
+probe &
+desktop_pid=$!
+laptop curl --noproxy '*' -fsS --max-time 5 http://10.61.0.1:8080/ >/dev/null
+wait "$desktop_pid"
+# Both clients can reach the UI, neither can send relay traffic.
+hub python3 -m http.server 1514 --directory "$tmp/empty" &
+hub curl --noproxy '*' -fsS --max-time 5 --retry 2 --retry-connrefused http://127.0.0.1:1514/ >/dev/null
+for device in laptop client; do
+  if "$device" curl --noproxy '*' -fsS --max-time 2 http://10.61.0.1:1514/ >/dev/null 2>&1; then exit 1; fi
+done
+sed -i '/owner-laptop:/,$d' "$tmp/inventory.yml"
+apply_peers
+if laptop curl --noproxy '*' -fsS --max-time 2 http://10.61.0.1:8080/ >/dev/null 2>&1; then exit 1; fi
+if hub wg show wg-events peers | grep -Fx "$second"; then exit 1; fi
+probe
+test "$(desktop_handshake)" = "$before"
+echo "Concurrent owner access passed. Laptop revoked without a desktop re-handshake."
 # Failed candidate checks must leave the separately installed instance serving.
 mv "$dir/wg-events.key" "$tmp/retained"
 if render >"$tmp/missing" 2>&1; then exit 1; fi
