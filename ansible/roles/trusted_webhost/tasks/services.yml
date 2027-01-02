@@ -37,11 +37,13 @@
     state: started
 
 - name: Start or refresh only the direct deployment peer
+  when: trusted_webhost_peer.client is defined
   vars:
     rules_changed: >-
       {{ trusted_webhost_config.results | selectattr('changed')
-         | selectattr('item.src', 'equalto', 'wg.nft') | list | length > 0 }}
+         | selectattr('item.src', 'in', ['wg.nft', 'wg-preflight.conf']) | list | length > 0 }}
   ansible.builtin.systemd_service:
     name: wg-quick@wg-webci
+    daemon_reload: true
     enabled: true
     state: "{{ 'restarted' if trusted_webhost_wireguard.changed or rules_changed else 'started' }}"

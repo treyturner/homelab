@@ -123,6 +123,10 @@ def test_webhost(tmp_path):
     assert routes[-1]["match"] == [{"host": ["birds.example.invalid"]}]
     assert next((site / "static").rglob("index.html")).read_text() == "hello"
     assert (root / "etc/wireguard/wg-webci.conf").stat().st_mode & 0o777 == 0o600
+    # Ubuntu confines nft when launched from wg-quick. systemd must load the rules first.
+    assert "PreUp" not in (root / "etc/wireguard/wg-webci.conf").read_text()
+    drop_in = root / "etc/systemd/system/wg-quick@wg-webci.service.d/firewall.conf"
+    assert "ExecStartPre=/usr/sbin/nft -f /etc/webhost/ci.nft" in drop_in.read_text().splitlines()
     assert "restrict,command=" in (root / "etc/webhost/ci/.ssh/authorized_keys").read_text()
     for command, expected in [
         ("id -un", 0),
@@ -283,3 +287,40 @@ def test_lock_and_pending_state(tmp_path):
     with pytest.raises(ValueError, match="unfinished"):
         edge.main(root)
     assert not lock.exists() and journal.exists()
+
+
+def test_gateway_transition(tmp_path):
+    root = fixture(tmp_path)
+    path = tmp_path / "hosts.yml"
+    data = yaml.safe_load(path.read_text())
+    host = data["all"]["children"]["webhosts"]["hosts"]["web.example.invalid"]
+    peer = host["trusted_webhost_peer"]
+    auth = root / "etc/webhost/ci/.ssh/authorized_keys"
+    auth.parent.mkdir(parents=True)
+    tags = ("--limit", "webhosts", "--tags", "ci_access")
+    play(tmp_path, *tags)
+    original = auth.read_bytes()
+    app = host["trusted_webhost_app"]
+    name = app["name"]
+    app["name"] = ""
+    path.write_text(yaml.safe_dump(data))
+    play(tmp_path, *tags, success=False)
+    app["name"] = name
+    peer["gateway"] = {"source": "10.60.0.2", "ssh_key": "ssh-ed25519 " + "C" * 68}
+    path.write_text(yaml.safe_dump(data))
+    play(tmp_path, *tags)
+    extra = 'from="10.60.0.2",restrict,command="/usr/local/sbin/webhost-dispatch" '
+    assert auth.read_text() == original.decode() + extra + peer["gateway"]["ssh_key"] + "\n"
+    assert "changed=0" in play(tmp_path, *tags)
+    assert not (root / "etc/wireguard").exists()
+    for source in ("10.60.0.2/16", "192.0.2.3", peer["client"], '10.60.0.2",pty'):
+        peer["gateway"]["source"] = source
+        path.write_text(yaml.safe_dump(data))
+        play(tmp_path, *tags, success=False)
+    peer["gateway"]["source"] = "10.60.0.2"
+    host["trusted_webhost_peer"] = {"gateway": peer["gateway"]}
+    (tmp_path / "kit/wg-private").unlink()
+    path.write_text(yaml.safe_dump(data))
+    play(tmp_path, "--limit", "webhosts")
+    assert auth.read_text() == extra + peer["gateway"]["ssh_key"] + "\n"
+    assert not (root / "etc/wireguard/wg-webci.conf").exists()

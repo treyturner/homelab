@@ -1,1 +1,6 @@
+{% if peer.client is defined %}
 from="{{ peer.client }}",restrict,command="/usr/local/sbin/webhost-dispatch" {{ peer.ssh_key }}
+{% endif %}
+{% if peer.gateway is defined %}
+from="{{ peer.gateway.source }}",restrict,command="/usr/local/sbin/webhost-dispatch" {{ peer.gateway.ssh_key }}
+{% endif %}

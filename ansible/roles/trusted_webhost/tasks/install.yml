@@ -8,6 +8,7 @@
     - etc/webhost/ci/.ssh
     - etc/sudoers.d
     - etc/logrotate.d
+    - etc/systemd/system/wg-quick@wg-webci.service.d
     - etc/systemd/system/{{ app.name }}-backup.service.d
     - usr/local/bin
     - usr/local/sbin
@@ -98,6 +99,7 @@
     src: wg.conf.j2
     dest: "{{ root }}/etc/wireguard/wg-webci.conf"
     mode: "0600"
+  when: peer.client is defined
   register: trusted_webhost_wireguard
   no_log: true
   diff: false
@@ -112,10 +114,11 @@
     - {src: node.json, dest: "usr/local/lib/{{ app.name }}/node-runtime.json"}
     - {src: edge-name, dest: "srv/{{ app.name }}/edge-container"}
     - {src: dispatch, dest: usr/local/sbin/webhost-dispatch, mode: "0755"}
-    - {src: authorized_keys, dest: etc/webhost/ci/.ssh/authorized_keys}
     - {src: wg.nft, dest: etc/webhost/ci.nft}
+    - {src: wg-preflight.conf, dest: etc/systemd/system/wg-quick@wg-webci.service.d/firewall.conf}
     - {src: logrotate, dest: etc/logrotate.d/webhost}
     - {src: sites.json, dest: etc/webhost/sites.json}
+  when: peer.client is defined or item.src not in ['wg.nft', 'wg-preflight.conf']
   register: trusted_webhost_config
 
 - name: Grant only the existing helper to the CI key

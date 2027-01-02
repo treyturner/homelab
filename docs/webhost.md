@@ -56,12 +56,12 @@ permissions. Disable Ansible argument logging and persistent fact caches.
 | --- | --- |
 | `bootstrap.py`, `helper` | Approved stable Python bootstrap and executable wrapper, renamed from `<name>-deploy` |
 | `backup.service`, `backup.timer`, `backup-alert.service`, `backup-alert.py` | Same reviewed release, matching the app paths |
-| `node`, `restic` | Linux executables from the verified, pinned runtime and backup distributions. Copy the resolved Node binary from the private mise installation. Restic must be 0.19.1 |
+| `node`, `restic` | Linux executables from the verified, pinned runtime and backup distributions. Use the version checked by the bootstrap, verified from the official archive or the resolved mise binary. Restic must be 0.19.1 |
 | `SHA256SUMS` | Reviewed sha256sum manifest for the above eight files. Use one standard sha256sum line per filename, no path prefixes. Verify upstream provenance first |
 | `profile.json`, `initial.json` | Accepted production profile and first-start Caddy JSON. Use the private profile's measured limits. Keep every app hostname, including aliases, reserved in inventory |
 | `edge.env` | Raw key=value DNS challenge environment for the pinned Caddy image. Use a narrowly scoped zone token and environment placeholders in JSON |
 | `backup.env`, `restic-password`, `discord-webhook` | Existing backup and alert inputs, with absolute target paths under `/etc/<name>` and `/var/cache/<name>-restic` |
-| `wg-private` | One WireGuard server private key, single line |
+| `wg-private` | Direct web tunnel only. One WireGuard server private key, single line |
 
 Review image digest, build-policy label and Caddy binary against the app's
 release record. Pin the HTTPS server name to `https` and protocols to h1/h2,
@@ -92,7 +92,54 @@ release until acceptance. During regular maintenance compare
 against active and rollback inventories. Remove only verified superseded
 copies, checking all sites for shared digests. Never prune the engine globally.
 
-## Direct hosted deployment
+## Hosted deployment
+
+Keep site deployment separate from administrator access. Use each
+administrator’s own key and the provider console for recovery. Apply as
+a named administrator with sudo. Leave the existing management tunnel
+available independently of this job.
+
+### Via a private gateway
+
+Prefer the [fleet gateway](gateway.md) when available. Give CI its own
+WireGuard peer and dedicated SSH key. The gateway allows only TCP 22 to
+the web address and translates the source to its own VPC address. Use
+that exact source in the web inventory. All forwarded administrators
+share this source, so the forced command and separate SSH identity matter.
+
+```yaml
+trusted_webhost_peer:
+  gateway:
+    source: 10.60.0.2
+    ssh_key: "ssh-ed25519 <public key>"
+```
+
+For a transition, add `gateway` alongside the existing direct peer fields.
+On a managed web host, save the current CI authorization file privately
+and compare it with the inventory. The following command replaces the
+entire role-owned file. Include every intended path. It leaves the site,
+services, listeners and human accounts alone.
+
+```sh
+ansible-playbook -i "$INVENTORY" ansible/webhost.yml --limit webhosts --tags ci_access
+```
+
+Prove SSH host pins, the exact CI user, helper version and refusal of
+other commands and forwarding before switching the workflow. Do not send
+a release or token during this check. Roll back by reapplying the previous
+inventory with the same tag. After acceptance, remove the direct fields
+and repeat the tagged run. This removes the old SSH grant. Stopping and
+disabling wg-quick@wg-webci, removing its listener and retiring old keys
+require a separate maintenance decision. Keep independent recovery access.
+
+### Direct web tunnel
+
+On Ubuntu the systemd drop-in loads the peer firewall before wg-quick starts.
+Invoking nft from inside wg-quick can fail under AppArmor. Keep confinement
+enabled. A failed firewall load must leave the interface down. Apply any
+peer change in a single normal run. If a prepare-only or interrupted run
+wrote peer files on a running host, explicitly restart the unit and verify
+the active peer before relying on it.
 
 Keep the current management and recovery tunnel intact. Choose a separate,
 non-overlapping pair of private /32s. Allow the new UDP port at the web
@@ -102,6 +149,8 @@ firewall reloads. The peer may reach only SSH on the tunnel address. Its
 source-restricted key can run identity, version and exact promotion commands.
 The CI account can invoke only the existing helper as the release operator.
 
+### Workflow inputs
+
 [The hosted step](../examples/webhost/direct-deploy.sh) is an integration
 example for a separately reviewed production workflow. Keep the main and
 source-run selection, digest checks, environment protections and serialization
@@ -110,9 +159,11 @@ Linux runner. Replace the old transport validation, join, proxy and cleanup
 steps together. Do not fall back to the home network. Supply these inputs
 only after verification, never on PRs.
 
-- Set APP to the adapter name, DEPLOY_HOST to the server tunnel IP, PEER_IP
-  to the client IP, ENDPOINT to the direct public host:UDP-port, and
-  WG_SERVER_KEY to the pinned public key.
+- Set APP to the adapter name and PEER_IP to the dedicated CI tunnel IP.
+  For a gateway, set ENDPOINT to its public IPv4 address and UDP port,
+  WG_SERVER_KEY to its public pin, and DEPLOY_HOST to the web VPC address.
+  Install only the web /32 route. For the direct alternative use the web
+  server's public endpoint, WireGuard pin and tunnel address instead.
 - Supply WG_PRIVATE_KEY and SSH_PRIVATE_KEY from the protected environment,
   SSH_KNOWN_HOSTS pinned for DEPLOY_HOST, and a transient Actions-read GH_TOKEN.
 - Pass RELEASE_COMMIT, VERIFY_RUN_ID and TRANSFER_ID from the trusted job.
@@ -218,7 +269,13 @@ resizing, global daemon tuning, shared volumes or public dashboard is required.
    archive, image exports, two releases and staging. Use disk-backed scratch.
    Aim for at least 20% free disk and inodes after staging.
 2. Freeze promotions. Check the app and edge journals, take a recoverable
-   snapshot, verify encrypted off-host backup and rehearse a restore. Keep
+   snapshot, verify encrypted off-host backup and rehearse a restore.
+   Keep the rollback snapshot outside the routine retention group so a
+   backup on the replacement cannot expire it. Verify the snapshot by ID.
+   Compare the snapshot with the current code and publication commits.
+   If it predates a deployment, recover newer records and retained bundles
+   from the live source without changing it. Verify the restored media
+   against each selected release manifest. Keep
    private runtime and profile inputs, static archives and edge state outside
    the app backup too. Save the old host configuration and firewall.
 3. Use prepare-only on the clean host with ingress closed. This mode does
@@ -229,17 +286,43 @@ resizing, global daemon tuning, shared volumes or public dashboard is required.
    Restore the production marker only with authorization. The role never
    creates it. Restore the exact current and previous images by digest,
    verify both image identities and keep the corresponding release bundles.
+   Check each retained artifact with the bootstrap. A shared edge may predate
+   the release. Compare its running binary hash and build-policy label.
+   Select the actual publication commit, which can differ from the code.
    Create the external app network and start the app's own Compose project
    with its recorded profile, media and publication mounts. Perform the
    normal apply only after checking DNS and certificate state. This starts
-   the edge and enables the existing backup timer for a restored site.
+   the edge. Without the production marker the playbook skips enabling
+   the backup timer. Check the timer explicitly. Removing the marker does
+   not stop an already enabled timer. Use inert staging inputs for DNS,
+   backup and notifications. Keep the production credentials off the
+   replacement until ownership transfers. Recreate just the edge container
+   to load its new DNS environment. A restart preserves its old values.
 4. Validate app and edge health, HTTPS, aliases, feed GUIDs and enclosures,
    media byte identity, HEAD/206/416, downloads, chapters and artwork.
-   Verify a sibling site, reboot recovery, direct CI and encrypted backup.
+   Override only local name resolution during private verification.
+   Keep real TLS hostname verification. Compare the feed by GUID, permalink,
+   enclosure URL, byte length and type. Check resolution as the deployment
+   identity and restrict its audit traffic to loopback before transferring
+   media. Run the app’s HTTP audit using the resolved release executable.
+   Require results for every public asset. A symlink invocation may exit
+   successfully without running the CLI.
+   Repeat the playbook, reboot and verify recovery before another apply.
+   Test the restricted deployment peer and any sibling site.
    Back up after content changes and on the existing weekly schedule.
-5. On failure restore the prior host or use the app's compatible release
+5. For a replacement, leave traffic and scheduled work on the old origin
+   through private testing. At the approved handoff freeze promotions and
+   reconcile any release, publication or media changes. Save the DNS records
+   and proxy settings. Preserve strict TLS, website aliases and direct media
+   delivery. Update the origin certificate monitor with the origin change.
+   Transfer deployment permissions and the backup schedule once. Verify
+   public delivery, the first hosted promotion and a fresh recoverable backup.
+6. On failure restore the prior host or use the app's compatible release
    rollback. Reconcile any pending journal and stale lock before retrying.
-   Never destructively revert a published catalog.
+   Before returning traffic, reconcile new publications and transfer backup
+   and promotion ownership back once. Never destructively revert a published
+   catalog. Retire the previous origin only after traffic drains and the
+   operator accepts recovery.
 
 The public test runs the playbook in disposable filesystem trees with fake
 credentials and no live SSH, systemd, package installation or cloud resources.

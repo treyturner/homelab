@@ -1,28 +1,18 @@
 ---
-- name: Check the release-managed app and direct peer
+- name: Check the release-managed app and domains
   vars:
     app: "{{ trusted_webhost_app }}"
-    peer: "{{ trusted_webhost_peer }}"
     site_domains: "{{ trusted_webhost_sites | map(attribute='domains') | flatten + app.domains }}"
   ansible.builtin.assert:
     that:
-      - app.name is match('^[a-z][a-z0-9-]{0,19}$')
-      - app.name not in ['edge', 'webhost']
       - app.kit is abs
       - app.node_version is match('^24\.[0-9]+\.[0-9]+$')
       - app.domains | length > 0
       - app.domains is not string
-      - peer.port | string is match('^[0-9]+$')
       - app.edge_image is match('^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$')
       - app.edge_name is match('^[a-z0-9][a-z0-9_.-]+$')
       - site_domains | unique | length == site_domains | length
       - trusted_webhost_sites | map(attribute='name') | unique | length == trusted_webhost_sites | length
-      - peer.port | int in range(1024, 65536)
-      - peer.address != peer.client
-      - peer.address is match('^10(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}$')
-      - peer.client is match('^10(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}$')
-      - peer.public_key is match('^[A-Za-z0-9+/]{43}=$')
-      - peer.ssh_key is match('^ssh-ed25519 [A-Za-z0-9+/]{68}$')
 
 - name: Validate exact hostnames
   ansible.builtin.assert:
