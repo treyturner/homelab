@@ -176,3 +176,35 @@ tracking and sources, client offset, fallback when unavailable and
 denial from WAN. Preserve LAN DHCP time settings. Omit this feature on
 initial install to leave the existing clock alone. To retire an installed
 override remove only events.conf under chrony conf.d and restart chrony.
+
+## Connect an existing web host
+
+Use the existing Vector listener instead of a second receiver. Route only the
+web private address to the collector private address on TCP 6514. Do not
+grant the web peer syslog or OTLP access. Use a dedicated trust pair with
+distinct clientAuth and serverAuth leaves. The server certificate needs the
+private listener IP as an IP SAN. Keep the signing key offline. Distribute
+only the verifier CA, endpoint certificate and matching key as `ca.crt`,
+`peer.crt` and `peer.key` in separate private directories. Set
+`events_web_kit` to the controller directory for the server. Keep
+`events_kit` unchanged for Grafana and Alloy. The bootstrap shared kit
+is for isolated tests only. Once isolated, omitting the web kit fails closed.
+
+Schedule receipt-side updates first. Config or key changes restart the
+supervised collector group. Preserve the prior kit, revision and dashboard,
+check relay buffering and verify recovery before starting any sender. Do
+not restart individual containers under the attached supervisor. Recheck
+the private bind, gateway rules and existing source freshness. Check that
+no-client and unrelated client handshakes fail while the web pair succeeds.
+Follow [sender activation](webhost.md#existing-managed-sender) next.
+
+In the private Fleet dashboard inspect **Web request latency (5m)** and
+**Web deployments and backups**. Use Explore with Logs and
+`{device="web"} | json | kind="request" | status >= 500` for errors and
+Metrics with `host_memory_available_bytes{host="web"}` for headroom.
+Site is parsed at query time. No URL, status, revision or client becomes
+a stream label. The percentiles use receipt time, so replay can move a
+sample into a later window. Compare the request's observed time when
+diagnosing a backlog. Check freshness, dropped events, container memory
+and filesystem headroom before and after onboarding. If ingestion fails,
+pause the sender first. Keep the existing relay and gateway running.

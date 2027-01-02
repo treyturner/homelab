@@ -155,9 +155,10 @@ def test_webhost(tmp_path):
             assert "ports" not in service
     assert play(tmp_path).count("changed=0 ") == 2
     if os.environ.get("WEBHOST_SMOKE") == "1":
-        from webhost_smoke import exercise
+        from webhost_smoke import events_path, exercise
 
         exercise(tmp_path, root)
+        events_path(tmp_path, root)
     play(tmp_path, "--limit", "webhosts", "-e", '{"trusted_webhost_sites":[]}')
     current = json.loads((site / "config/caddy.json").read_bytes())
     names = current["apps"]["http"]["servers"]["https"]["logs"]["logger_names"]
@@ -324,3 +325,23 @@ def test_gateway_transition(tmp_path):
     play(tmp_path, "--limit", "webhosts")
     assert auth.read_text() == extra + peer["gateway"]["ssh_key"] + "\n"
     assert not (root / "etc/wireguard/wg-webci.conf").exists()
+
+
+def test_logging_only(tmp_path):
+    root = fixture(tmp_path)
+    args = ("--tags", "web_telemetry", "--limit", "webhosts")
+    play(tmp_path, "--limit", "webhosts", "-e", '{"trusted_webhost_telemetry":{}}')
+    path = root / "srv/edge/config/caddy.json"
+    original = json.loads(path.read_bytes())
+    keys = root / "etc/webhost/ci/.ssh/authorized_keys"
+    before = keys.stat()
+    (tmp_path / "kit").rename(tmp_path / "unused")
+    play(tmp_path, *args, "-e", '{"trusted_webhost_sites":[]}', success=False)
+    assert json.loads(path.read_bytes()) == original
+    play(tmp_path, *args)
+    assert "changed=0 " in play(tmp_path, *args)
+    logged = json.loads(path.read_bytes())
+    assert logged.pop("logging")
+    assert logged["apps"]["http"]["servers"]["https"].pop("logs")
+    assert logged == original and keys.stat().st_mtime_ns == before.st_mtime_ns
+    assert (root / "etc/web-telemetry/vector.yaml").exists()

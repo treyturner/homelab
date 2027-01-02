@@ -53,7 +53,7 @@
     daemon_reload: true
     state: >-
       {{ "restarted" if events_units.changed or events_config.changed
-         or events_secrets.changed else "started" }}
+         or events_secrets.changed or events_web_secrets.changed else "started" }}
   loop: [events-pressure.timer, events.service]
 
 - name: Wait for private services

@@ -14,6 +14,11 @@ def test_collector(tmp_path):
     for name in files:
         (tmp_path / name).write_text(marker)
 
+    web = tmp_path / "web"
+    web.mkdir()
+    for name in files[1:]:
+        (web / name).write_text("web-" + marker)
+
     def apply():
         result = subprocess.run(  # noqa: S603
             [  # noqa: S607
@@ -22,7 +27,7 @@ def test_collector(tmp_path):
                 "examples/events/collector.yml",
                 "ansible/events.yml",
                 "-e",
-                f"events_stage={stage} events_kit={tmp_path}",
+                f"events_stage={stage} events_kit={tmp_path} events_web_kit={web}",
             ],
             env={**os.environ, "ANSIBLE_NOCOLOR": "1"},
             capture_output=True,
@@ -38,6 +43,10 @@ def test_collector(tmp_path):
         assert (stage / name).stat().st_mode & 0o777 == 0o400
     services = yaml.safe_load((stage / "compose.yaml").read_text())["services"]
     assert len(services) == 7
+    for name in files[1:]:
+        assert (stage / f"web-{name}").read_text() == "web-" + marker
+        assert f"{stage}/web-{name}:/{name}:ro" in services["vector"]["volumes"]
+        assert f"{stage}/{name}:/{name}:ro" in services["alloy"]["volumes"]
     assert sum(round(float(s["cpus"]) * 100) for s in services.values()) <= 95
     caps = {name: int(s["mem_limit"][:-1]) for name, s in services.items()}
     assert sum(caps.values()) <= 1518

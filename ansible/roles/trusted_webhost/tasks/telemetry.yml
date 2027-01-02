@@ -1,6 +1,6 @@
 ---
 - name: Check sender project ownership after engine installation
-  ansible.builtin.include_tasks: telemetry-check.yml
+  ansible.builtin.import_tasks: telemetry-check.yml
   when: not trusted_webhost_receiver and trusted_webhost_live
 
 - name: Prepare isolated project directories

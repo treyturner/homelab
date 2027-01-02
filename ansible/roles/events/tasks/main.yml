@@ -12,6 +12,7 @@
       - events_http_checks | length > 0
       - events_devices | length > 0
       - events_kit is abs
+      - events_web_kit is not defined or (events_web_kit is abs and events_web_kit != events_kit)
       - >-
         events_time_clients is not defined or
         (events_time_clients | length > 0 and
@@ -45,6 +46,27 @@
   no_log: true
   diff: false
   register: events_secrets
+
+- name: Detect a previously isolated listener
+  ansible.builtin.stat:
+    path: "{{ events_base }}/web-ca.crt"
+  register: events_web_ca
+
+- name: Refuse reverting an isolated listener to the bootstrap CA
+  ansible.builtin.assert:
+    that: events_web_kit is defined or not events_web_ca.stat.exists
+
+- name: Isolate the web listener from the OTLP trust domain
+  when: events_web_kit is defined
+  ansible.builtin.copy:
+    src: "{{ events_web_kit }}/{{ item }}"
+    dest: "{{ events_base }}/web-{{ item }}"
+    owner: "{{ omit if events_stage is defined else '10001' }}"
+    mode: "0400"
+  loop: [ca.crt, peer.crt, peer.key]
+  no_log: true
+  diff: false
+  register: events_web_secrets
 
 - name: Render the bounded collector
   ansible.builtin.template:
