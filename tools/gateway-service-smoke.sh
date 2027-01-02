@@ -14,7 +14,7 @@ drop=/run/systemd/system/$unit.d
 sudo test ! -e "$drop"
 sudo test ! -e "/etc/systemd/system/$unit.d"
 active=/etc/wireguard
-for file in wg-events.conf wg-events.key events.nft; do
+for file in wg-events.conf wg-events.key wg-test-client.key events.nft; do
   sudo test ! -e "$active/$file"
 done
 sudo test ! -e /usr/local/sbin/events-identity
@@ -31,7 +31,7 @@ cleanup() {
   sudo rm -f "$drop"/{00-test,policy}.conf
   sudo rmdir "$drop" || true
   sudo systemctl daemon-reload
-  sudo rm -f /usr/local/sbin/events-identity "$active"/{wg-events.conf,wg-events.key,events.nft}
+  sudo rm -f /usr/local/sbin/events-identity "$active"/{wg-events.conf,wg-events.key,wg-test-client.key,events.nft}
   rm -r "$tmp"
 }
 trap cleanup EXIT
@@ -75,8 +75,9 @@ hub /usr/local/sbin/events-identity verify "$pin"
 hub nft -c -f /etc/wireguard/events.nft
 sudo systemctl start "$unit"
 client ip link add client0 type wireguard
-client wg set client0 private-key /dev/stdin peer "$pin" endpoint 192.0.2.1:51820 \
-  allowed-ips 10.61.0.1/32 <"$tmp/client"
+sudo install -m 0600 "$tmp/client" "$active/wg-test-client.key"
+client wg set client0 private-key "$active/wg-test-client.key" peer "$pin" endpoint 192.0.2.1:51820 \
+  allowed-ips 10.61.0.1/32
 client ip address add 10.61.0.2/32 dev client0
 client ip link set client0 up
 client ip route add 10.61.0.1/32 dev client0
