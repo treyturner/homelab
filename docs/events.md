@@ -121,9 +121,18 @@ counts against submitted messages and the local storage ceiling.
 ## Capacity and recovery
 
 Start on one core and 2 GiB. The seven memory ceilings sum to 1,518 MiB
-and CPU quotas to 0.95 cores. Observe pressure and throttling during
-replay, compaction and dashboard queries. Increase only for demonstrated
-persistent pressure. Data and WALs use one sparse 25 GiB ext4 image
+and CPU quotas to 0.95 cores. Grafana (542 MiB) and Alloy (362 MiB)
+each get 192 MiB beyond their original budgets for executable file cache.
+Their Go memory targets stay unchanged. The remaining 614 MiB covers
+Loki (192), Tempo and Prometheus (144 each), Vector (86) and Gatus (48).
+
+Check cold readiness, replay, compaction and dashboard queries. Compare
+two idle samples of container block reads, cgroup memory pressure and
+OOM counters. Sustained rereads and slow responses can indicate cache
+thrashing even with spare host RAM and no OOM kills. Check the smaller
+services too before admitting real traffic.
+
+Data and WALs use one sparse 25 GiB ext4 image
 on ext4. Keep at least 7 GiB inside for compaction and bursts. Start with
 30 days for logs and traces, 90 for metrics. Prometheus also uses a 5 GiB
 retention target. The 10 GiB log, 2 GiB trace and 1 GiB Grafana targets

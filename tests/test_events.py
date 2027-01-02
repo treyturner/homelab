@@ -39,8 +39,13 @@ def test_collector(tmp_path):
     services = yaml.safe_load((stage / "compose.yaml").read_text())["services"]
     assert len(services) == 7
     assert sum(round(float(s["cpus"]) * 100) for s in services.values()) <= 95
-    assert sum(int(s["mem_limit"][:-1]) for s in services.values()) <= 1536
+    caps = {name: int(s["mem_limit"][:-1]) for name, s in services.items()}
+    assert sum(caps.values()) <= 1518
+    for name, base in (("grafana", 350), ("alloy", 170)):
+        assert caps[name] >= base + 192
+        assert services[name]["environment"]["GOMEMLIMIT"] == f"{int(base * 0.7)}MiB"
     for service in services.values():
+        assert service["memswap_limit"] == service["mem_limit"]
         assert "@sha256:" in service["image"]
         assert service["read_only"] and service["cap_drop"] == ["ALL"]
         assert not service["volumes"][0]["bind"]["create_host_path"]

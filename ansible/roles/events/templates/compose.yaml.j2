@@ -12,13 +12,13 @@ x-common: &common
     options: {max-size: 3m, max-file: '2'}
 services:
 {% for name, image, ram, cpu, config, files in [
- ('grafana','grafana',350,'0.20','',['grafana.yaml:/etc/grafana/provisioning/datasources/events.yaml','dashboard.yaml:/etc/grafana/provisioning/dashboards/events.yaml','fleet.json:/dashboards/fleet.json','admin-password:/admin-password']),
- ('status','gatus',70,'0.05','status.yaml',[]),
- ('loki','loki',315,'0.19','loki.yaml',[]),
- ('tempo','tempo',245,'0.14','tempo.yaml',[]),
- ('prometheus','prometheus',240,'0.14','prometheus.yaml',[]),
- ('vector','vector',128,'0.11','vector.yaml',['ca.crt:/ca.crt','peer.crt:/peer.crt','peer.key:/peer.key']),
- ('alloy','alloy',170,'0.12','config.alloy',['ca.crt:/ca.crt','peer.crt:/peer.crt','peer.key:/peer.key'])
+ ('grafana','grafana',542,'0.20','',['grafana.yaml:/etc/grafana/provisioning/datasources/events.yaml','dashboard.yaml:/etc/grafana/provisioning/dashboards/events.yaml','fleet.json:/dashboards/fleet.json','admin-password:/admin-password']),
+ ('status','gatus',48,'0.05','status.yaml',[]),
+ ('loki','loki',192,'0.19','loki.yaml',[]),
+ ('tempo','tempo',144,'0.14','tempo.yaml',[]),
+ ('prometheus','prometheus',144,'0.14','prometheus.yaml',[]),
+ ('vector','vector',86,'0.11','vector.yaml',['ca.crt:/ca.crt','peer.crt:/peer.crt','peer.key:/peer.key']),
+ ('alloy','alloy',362,'0.12','config.alloy',['ca.crt:/ca.crt','peer.crt:/peer.crt','peer.key:/peer.key'])
 ] %}
   {{ name }}:
     <<: *common
@@ -28,7 +28,8 @@ services:
     cpus: "{{ cpu }}"
     environment:
       GOMAXPROCS: "1"
-      GOMEMLIMIT: "{{ (ram * 0.7) | int }}MiB"
+      # Reserve the extra file cache for large executables rather than growing the Go heap.
+      GOMEMLIMIT: "{{ (0.7 * {'grafana': 350, 'alloy': 170}.get(name, ram)) | int }}MiB"
 {% if name == 'grafana' %}
       GF_PATHS_DATA: /data
       GF_PATHS_PLUGINS: /data/plugins
