@@ -22,10 +22,17 @@ if sudo dd if=/dev/zero of="$store/full" bs=1M count=140 2>"$tmp/error"; then ex
 grep 'No space left' "$tmp/error"
 if guard check; then exit 1; fi
 echo alive > "$tmp/outside"
+# Flush delayed allocation in both filesystems before measuring physical blocks.
+sudo sync -f "$store"
+sync -f "$tmp"
 before=$(stat -c %b "$tmp/image")
 sudo rm "$store/full"
-sudo fstrim "$store"
-(( $(stat -c %b "$tmp/image") < before ))
+sudo sync -f "$store"
+sudo fstrim --verbose "$store"
+sync -f "$tmp"
+after=$(stat -c %b "$tmp/image")
+echo "Backing blocks on full store $before and after trim $after"
+(( after < before ))
 guard check
 sudo umount "$store"
 if guard check; then exit 1; fi
