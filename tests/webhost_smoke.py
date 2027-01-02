@@ -324,19 +324,14 @@ def events_path(tmp, web):
 
     try:
         compose("up", "-d", "--wait")
-        compose(
-            "exec",
-            "-T",
-            "grafana",
-            "curl",
-            "-fsS",
-            "--retry-all-errors",
-            "--retry",
-            "45",
-            "--retry-delay",
-            "2",
-            "http://127.0.0.1:3000/api/health",
-        )
+        for _ in range(45):
+            try:
+                query('{device="web"}')
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(2)
+        else:
+            pytest.fail("Grafana / Loki unavailable")
         # A valid client must pass the very same server verification as both denials.
         handshake = [
             "exec",
