@@ -1,5 +1,6 @@
 ---
 - name: Check target and transport
+  tags: [ci_access]
   ansible.builtin.assert:
     that:
       - >-
@@ -29,6 +30,11 @@
         not trusted_webhost_receiver or not trusted_webhost_live or
         trusted_webhost_telemetry.bind is match('^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)')
 
+- name: Validate only explicit CI access paths
+  ansible.builtin.import_tasks: ci-validate.yml
+  when: not trusted_webhost_receiver
+  tags: [ci_access]
+
 - name: Validate web host before provisioning
   ansible.builtin.include_tasks: validate.yml
   when: not trusted_webhost_receiver
@@ -40,6 +46,27 @@
 - name: Prepare host and edge
   ansible.builtin.include_tasks: web.yml
   when: not trusted_webhost_receiver and not ansible_check_mode
+
+- name: Maintain the forced deployment account on the managed host
+  when: not trusted_webhost_receiver
+  tags: [ci_access]
+  block:
+    - name: Verify the installation owner before updating CI access
+      ansible.builtin.command: cat /etc/webhost/managed-app
+      register: trusted_webhost_owner
+      changed_when: false
+      failed_when: trusted_webhost_owner.rc != 0 or trusted_webhost_owner.stdout != trusted_webhost_app.name
+      when: trusted_webhost_live and not ansible_check_mode
+
+    - name: Restrict each CI key to the observed SSH source and dispatcher
+      ansible.builtin.template:
+        src: authorized_keys.j2
+        dest: "{{ trusted_webhost_root }}/etc/webhost/ci/.ssh/authorized_keys"
+        mode: "0644"
+      vars:
+        peer: "{{ trusted_webhost_peer }}"
+      diff: false
+      when: not ansible_check_mode
 
 - name: Prepare optional container telemetry
   ansible.builtin.include_tasks: telemetry.yml

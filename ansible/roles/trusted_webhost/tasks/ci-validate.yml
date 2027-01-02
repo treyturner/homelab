@@ -1,0 +1,23 @@
+---
+- name: Require a direct peer or one gateway SNAT address
+  vars:
+    app: "{{ trusted_webhost_app }}"
+    peer: "{{ trusted_webhost_peer }}"
+    trusted_webhost_ip: '^10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}\Z'
+    trusted_webhost_key: '^ssh-ed25519 [A-Za-z0-9+/]{68}\Z'
+  ansible.builtin.assert:
+    that:
+      - app.name is match('^[a-z][a-z0-9-]{0,19}$')
+      - app.name not in ['edge', 'webhost']
+      - peer.client is defined or peer.gateway is defined
+      - >-
+        peer.gateway is not defined or
+        (peer.gateway.source is match(trusted_webhost_ip) and
+        peer.gateway.ssh_key is match(trusted_webhost_key) and
+        peer.gateway.source not in [peer.client | default(''), peer.address | default('')])
+      - >-
+        peer.client is not defined or
+        (peer.port | string is match('^[0-9]+$') and peer.port | int in range(1024, 65536) and
+        peer.address != peer.client and peer.address is match(trusted_webhost_ip) and
+        peer.client is match(trusted_webhost_ip) and peer.public_key is match('^[A-Za-z0-9+/]{43}=$') and
+        peer.ssh_key is match(trusted_webhost_key))

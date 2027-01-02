@@ -124,8 +124,8 @@ so replies need no extra routes. The destination cannot identify a user
 by that address. Use independent pinned end-to-end SSH keys, named admin
 accounts and key-only authentication. The dedicated CI account must use
 a source-restricted forced command with restrict and no forwarding.
-The direct web role currently expects a local tunnel. Change its source
-restriction and peer ownership before switching real CI. Test denial of
+Set the [web CI grant](webhost.md#via-a-private-gateway) to the gateway
+VPC source before switching real CI. Test denial of
 other commands, actual deployment and admin recovery before retiring prior
 listeners. Web serving must continue without this gateway.
 

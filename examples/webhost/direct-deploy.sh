@@ -19,16 +19,15 @@ cleanup() {
 trap cleanup EXIT
 printf '%s\n' "$SSH_PRIVATE_KEY" > "$scratch/key"
 printf '%s\n' "$SSH_KNOWN_HOSTS" > "$scratch/known_hosts"
-printf '%s\n' "$WG_PRIVATE_KEY" > "$scratch/wg"
 sudo ip link add webci type wireguard
 created=true
-sudo wg set webci private-key "$scratch/wg" peer "$WG_SERVER_KEY" \
-  endpoint "$ENDPOINT" allowed-ips "$DEPLOY_HOST/32"
+sudo -n wg set webci private-key /dev/stdin peer "$WG_SERVER_KEY" \
+  endpoint "$ENDPOINT" allowed-ips "$DEPLOY_HOST/32" <<<"$WG_PRIVATE_KEY"
 sudo ip addr add "$PEER_IP/32" dev webci
 sudo ip link set webci mtu 1380 up
 sudo ip route add "$DEPLOY_HOST/32" dev webci
 remote() {
-  ssh -F /dev/null -T -i "$scratch/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+  ssh -F /dev/null -T -i "$scratch/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
     -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
     -o "UserKnownHostsFile=$scratch/known_hosts" -o ConnectTimeout=15 \
     "ci-$APP@$DEPLOY_HOST" "$1"
