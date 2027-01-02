@@ -61,3 +61,5 @@ Only a clean guest and real scoped jobs can verify boot recovery, isolation,
 capacity and workload parity. See the [architecture decision](docs/decisions/0001-runner-boundary.md),
 [package qualification notes](docs/qualification.md) and [review procedure](CONTRIBUTING.md).
 Read the [security boundary](SECURITY.md) before running or changing workflows.
+
+The [private gateway](docs/gateway.md) separates operator, deployment and relay access on a dedicated host.

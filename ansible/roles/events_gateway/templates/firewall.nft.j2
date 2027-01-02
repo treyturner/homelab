@@ -1,0 +1,30 @@
+# Dedicated routing host. No global established shortcut on the tunnel.
+{% set admins = '{ ' ~ g.peers.owner.ip ~ ', ' ~ g.peers.operator.ip ~ ' }' %}
+{% set targets = '{ ' ~ ([g.web] + g.other_admin_hosts) | join(', ') ~ ' }' %}
+destroy table inet events
+table inet events {
+ chain input {
+  type filter hook input priority -50; policy accept;
+  iifname "lo" accept
+  iifname "wg-events" ip saddr {{ admins }} ip daddr {{ g.tunnel }} tcp dport { 22, 3000, 8080 } accept
+  iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.tunnel }} tcp dport 1514 accept
+  iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.tunnel }} udp dport 1514 accept
+  iifname "wg-events" ip saddr {{ g.peers.relay.ip }} ip daddr {{ g.vpc }} udp dport 123 accept
+  iifname "wg-events" drop
+  iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} udp dport 123 accept
+  iifname "{{ g.vpc_interface }}" ip saddr {{ targets }} ip daddr {{ g.vpc }} tcp dport 6514 accept
+  udp dport { 123, 1514 } drop
+  tcp dport { 1514, 3000, 6514, 8080 } drop
+ }
+ chain forward {
+  type filter hook forward priority -50; policy drop;
+  iifname "wg-events" oifname "{{ g.vpc_interface }}" ip saddr {{ admins }} ip daddr {{ targets }} tcp dport 22 ct state new,established accept
+  iifname "wg-events" oifname "{{ g.vpc_interface }}" ip saddr {{ g.peers.ci.ip }} ip daddr {{ g.web }} tcp dport 22 ct state new,established accept
+  iifname "{{ g.vpc_interface }}" oifname "wg-events" ip saddr {{ targets }} ip daddr {{ admins }} tcp sport 22 ct state established accept
+  iifname "{{ g.vpc_interface }}" oifname "wg-events" ip saddr {{ g.web }} ip daddr {{ g.peers.ci.ip }} tcp sport 22 ct state established accept
+ }
+ chain nat {
+  type nat hook postrouting priority srcnat; policy accept;
+  iifname "wg-events" oifname "{{ g.vpc_interface }}" ip daddr {{ targets }} tcp dport 22 snat ip to {{ g.vpc }}
+ }
+}
