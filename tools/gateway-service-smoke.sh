@@ -76,6 +76,12 @@ client ip address add 10.61.0.2/32 dev client0
 client ip link set client0 up
 client ip route add 10.61.0.1/32 dev client0
 hub python3 -m http.server 8080 --directory "$tmp/empty" &
+restart() {
+  sudo systemctl restart "$unit"
+  # Do not wait for a client session with the previous instance to expire.
+  client wg set client0 peer "$pin" remove
+  client wg set client0 peer "$pin" endpoint 192.0.2.1:51820 allowed-ips 10.61.0.1/32
+}
 probe() {
   test "$(hub wg show wg-events public-key)" = "$pin"
   client curl --noproxy '*' -fsS --max-time 5 --retry 2 --retry-connrefused http://10.61.0.1:8080/ >/dev/null
@@ -83,7 +89,7 @@ probe() {
 probe
 render | grep 'changed=0'
 probe
-# A missing or mismatched on-disk key must not interrupt the running peer.
+# Failed candidate checks must leave the separately installed instance serving.
 mv "$dir/wg-events.key" "$tmp/retained"
 if render >"$tmp/missing" 2>&1; then exit 1; fi
 grep -q "Expected a protected regular identity file" "$tmp/missing"
@@ -95,12 +101,12 @@ probe
 mv "$tmp/retained" "$dir/wg-events.key"
 sed -i 's/10.61.0.2$/10.61.0.8/' "$tmp/inventory.yml"
 render
-sudo install -m 0600 "$dir/wg-events.conf" "$active"/
-sudo systemctl restart "$unit"
+sudo install -m 0600 "$dir"/{wg-events.conf,events.nft} "$active"/
+restart
 if client curl --noproxy '*' -fsS --max-time 2 http://10.61.0.1:8080/ >/dev/null 2>&1; then exit 1; fi
 client ip address del 10.61.0.2/32 dev client0
 client ip address add 10.61.0.8/32 dev client0
 probe
-sudo systemctl restart "$unit"
+restart
 probe
 echo "Packaged gateway retained identity and enforced the peer change"
