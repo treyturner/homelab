@@ -39,7 +39,8 @@ ansible-playbook -i "$INVENTORY" ansible/gateway.yml --limit "$HOST"
 
 The target derives the public key locally. Missing or mismatched state
 stops the apply. The private key stays outside the generated config.
-At startup wg-quick checks the pin again and loads the file via wg set.
+At startup systemd checks the pin again before wg-quick loads the file via
+its native wg set hook. Start only via the managed systemd unit.
 The service override disables stock reload. A stripped config omits the
 private key and raw syncconf can clear it. Apply peer changes through the
 playbook so identity verification runs before any controlled restart.

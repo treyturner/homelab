@@ -1,7 +1,7 @@
 [Interface]
 Address = {{ g.tunnel }}/32
 ListenPort = {{ g.port }}
-PostUp = /usr/local/sbin/events-identity activate {{ g.server_public_key }}
+PostUp = wg set %i private-key /etc/wireguard/wg-events.key
 {% for peer in g.peers.values() %}
 
 [Peer]

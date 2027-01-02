@@ -42,7 +42,7 @@ case "$action" in
         rm -- "$restore"
         changed=restored
         ;;
-    verify|activate) ;;
+    verify) ;;
     *) fail "Unknown identity operation" ;;
 esac
 
@@ -50,8 +50,5 @@ identity=$(public "$key")
 [[ $identity =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "Unexpected public identity"
 if [[ $action != initialize && $pin != "$identity" ]]; then
     fail "Gateway identity mismatch"
-fi
-if [[ $action == activate ]]; then
-    wg set wg-events private-key "$directory/$key"
 fi
 printf '%s %s\n' "$changed" "$identity"

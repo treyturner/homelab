@@ -27,7 +27,6 @@ def test_gateway(tmp_path):
 case "$1" in
     genkey) echo {marker};;
     pubkey) read -r value; test "$value" = {marker} && echo {pin} || echo {wrong};;
-    set) test "$2 $3 $4" = "wg-events private-key {key}" && touch "{tmp_path}/loaded";;
     *) exit 1;;
 esac
 """
@@ -63,16 +62,17 @@ esac
     contents = config.read_text()
     assert contents.count("AllowedIPs = ") == 4
     assert "PrivateKey" not in contents and marker not in contents
-    assert f"PostUp = /usr/local/sbin/events-identity activate {pin}" in contents
+    assert "PostUp = wg set %i private-key /etc/wireguard/wg-events.key" in contents
+    unit = (stage / "etc/systemd/system/wg-quick@wg-events.service.d/policy.conf").read_text()
+    assert "ExecReload=\n" in unit
+    assert f"ExecStartPre=/usr/local/sbin/events-identity verify {pin}" in unit
     helper = str(stage / "usr/local/sbin/events-identity")
 
     def identity(action, expected=pin, *, success=False):
         return run([helper, action, expected, str(directory)], success=success)
 
-    identity("activate", wrong)
-    assert not (tmp_path / "loaded").exists()
-    identity("activate", success=True)
-    assert (tmp_path / "loaded").exists()
+    identity("verify", wrong)
+    identity("verify", success=True)
     recovery = directory / "wg-events.restore"
     recovery.write_text(marker + "\n")
     recovery.chmod(0o600)
