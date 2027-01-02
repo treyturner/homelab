@@ -1,5 +1,6 @@
 # Dedicated routing host. No global established shortcut on the tunnel.
-{% set admins = '{ ' ~ g.peers.owner.ip ~ ', ' ~ g.peers.operator.ip ~ ' }' %}
+{% set owners = g.peers | dict2items | selectattr('key', 'match', '^owner(?:-|$)') | map(attribute='value.ip') | list %}
+{% set admins = '{ ' ~ (owners + [g.peers.operator.ip]) | join(', ') ~ ' }' %}
 {% set targets = '{ ' ~ ([g.web] + g.other_admin_hosts) | join(', ') ~ ' }' %}
 destroy table inet events
 table inet events {

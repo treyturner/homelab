@@ -7,7 +7,13 @@ import re
 
 def gateway_valid(g):
     peers = g["peers"]
-    if set(peers) != {"owner", "operator", "ci", "relay"}:
+    required = {"operator", "ci", "relay"}
+    owners = set(peers) - required
+    if not required.issubset(peers) or not owners:
+        return False
+    if owners != {"owner"} and not all(
+        re.fullmatch(r"owner-[a-z0-9]+(?:-[a-z0-9]+)*", name) for name in owners
+    ):
         return False
     addresses = [
         g["vpc"],
@@ -22,6 +28,8 @@ def gateway_valid(g):
         ) not in ipaddress.ip_network("10.0.0.0/8"):
             return False
     keys = {base64.b64decode(p["key"], validate=True) for p in peers.values()}
+    if {base64.b64encode(k).decode() for k in keys} != {p["key"] for p in peers.values()}:
+        return False
     pin = g["server_public_key"]
     if pin is not None:
         raw = base64.b64decode(pin, validate=True)

@@ -43,7 +43,9 @@ At startup systemd checks the pin again before wg-quick loads the file via
 its native wg set hook. Start only via the managed systemd unit.
 The service override disables stock reload. A stripped config omits the
 private key and raw syncconf can clear it. Apply peer changes through the
-playbook so identity verification runs before any controlled restart.
+playbook. It verifies the pin, updates individual peers and their host
+routes and atomically reapplies the dedicated firewall table. Changing
+the tunnel address or listen port still requires a service restart.
 Do not enable SaveConfig or replace a key during ordinary convergence.
 After applying, compare `sudo wg show wg-events public-key` with the pin
 and repeat the normal play. Verify each allowed and denied route.
@@ -74,6 +76,27 @@ overwriting an existing file. It stops before activation. On failure
 inspect permissions and the expected public identity, preserving the
 known-good state. Remove any leftover staging copy securely after
 verification. Then run the ordinary play.
+
+## Independent owner devices
+
+Use a different client-generated public key and unique address for every
+device. Each `owner-<device>` entry grants full owner network access. Use
+lowercase letters, digits and hyphen-separated words. The original single
+`owner` entry is still supported on its own. To migrate, rename that entry
+to `owner-desktop` without changing either value and add a sibling under
+`events_gateway.peers`. Leave operator, relay, CI and server pin unchanged.
+
+```yaml
+owner-laptop:
+  ip: 10.61.0.6
+  key: "<device public key>"
+```
+
+Apply the ordinary play from independent access. Verify both devices
+simultaneously and check `sudo wg show wg-events allowed-ips`. Remove a
+lost device's entry and reapply to revoke just that peer. Keep at least one
+owner. Verify the revoked key is absent and the remaining device still
+connects. SSH grants are independent of tunnel membership.
 
 ## Routing
 

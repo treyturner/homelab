@@ -95,6 +95,35 @@ esac
     gateway["server_public_key"] = gateway["peers"]["owner"]["key"]
     apply(success=False)
     gateway["server_public_key"] = pin
-    gateway["peers"]["ci"]["key"] = gateway["peers"]["owner"]["key"]
+    peers = gateway["peers"]
+    desktop = peers["owner"]
+    laptop = {"ip": "10.61.0.6", "key": wrong}
+    peers["owner-laptop"] = laptop
+    # Mixed legacy/named owners are ambiguous. Unknown roles must not gain access.
+    apply(success=False)
+    peers["owner-desktop"] = peers.pop("owner")
+    peers["owner-"] = peers.pop("owner-laptop")
+    apply(success=False)
+    del peers["owner-"]
+    peers["owner-laptop"] = dict(laptop, key=desktop["key"])
+    apply(success=False)
+    peers["owner-laptop"] = dict(laptop, ip=peers["relay"]["ip"])
+    apply(success=False)
+    assert config.read_text() == contents
+    peers["owner-laptop"] = laptop
+    apply()
+    assert "changed=0" in apply()
+    assert config.read_text().count("AllowedIPs = ") == 5
+    rules = directory / "events.nft"
+    admins = "{ 10.61.0.2, 10.61.0.6, 10.61.0.3 }"
+    assert rules.read_text().count(admins) == 3
+    del peers["owner-desktop"]
+    apply()
+    assert desktop["key"] not in config.read_text()
+    assert "10.61.0.2" not in rules.read_text()
+    assert laptop["key"] in config.read_text()
+    assert key.read_text().strip() == marker
+    contents = config.read_text()
+    peers["ci"]["key"] = laptop["key"]
     apply(success=False)
     assert config.read_text() == contents

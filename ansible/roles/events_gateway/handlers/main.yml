@@ -1,7 +1,0 @@
----
-- name: Apply private gateway
-  when: gateway_stage is not defined
-  ansible.builtin.systemd_service:
-    name: wg-quick@wg-events
-    daemon_reload: true
-    state: restarted
