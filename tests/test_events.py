@@ -69,3 +69,36 @@ def test_pressure():
         assert result.returncode == 0 and b"WARNING" in result.stdout
     for values in ["90 20 20", "30 9 20", "30 20 9"]:
         assert check(values).returncode != 0
+
+
+def test_image_cache(tmp_path):
+    # Intercept every disk operation, including attempts to select another disk.
+    for tool, script in {
+        "findmnt": 'if [ "$5" = "$SPLIT" ]; then echo /dev/other1; else echo /dev/demo1; fi',
+        "lsblk": 'case "$2:$3" in TYPE:/dev/demo1) echo part;; PKNAME:/dev/demo1) echo demo;; '
+        "TYPE:/dev/demo) echo disk;; *) exit 1;; esac",
+        "blockdev": 'if [ "$1" = --getra ]; then echo "$SECTORS"; else echo "$@"; fi',
+    }.items():
+        stub = tmp_path / tool
+        stub.write_text("#!/bin/sh\n" + script + "\n")
+        stub.chmod(0o700)
+
+    def check(disk="demo", sectors="16384", split=""):
+        return subprocess.run(  # noqa: S603
+            ["bash", "ansible/roles/events/files/events-disk", "image-cache", disk],  # noqa: S607
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                "SECTORS": sectors,
+                "SPLIT": split,
+            },
+            text=True,
+            capture_output=True,
+        )
+
+    assert check().stdout.strip() == "--setra 256 /dev/demo"
+    for sectors in ["128", "256"]:
+        result = check(sectors=sectors)
+        assert result.returncode == 0 and not result.stdout
+    for result in [check("other"), check("../demo"), check(split="/var/lib/containerd")]:
+        assert result.returncode != 0 and not result.stdout

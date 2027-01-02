@@ -7,6 +7,7 @@
         events_stage is match('^/[-a-zA-Z0-9_./]+/events-stage$') and '..' not in events_stage)
         or (events_stage is not defined and ansible_connection == 'ssh' and
         events_private_ip is match('^10[.][0-9.]+$') and events_admin_ip is match('^10[.][0-9.]+$'))
+      - events_image_disk is not defined or events_image_disk is match('^[a-z][a-z0-9]+\Z')
       - events_size_gib | int >= 1
       - events_http_checks | length > 0
       - events_devices | length > 0

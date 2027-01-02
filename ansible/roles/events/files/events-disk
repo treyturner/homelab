@@ -1,5 +1,24 @@
 #!/bin/bash
 set -euo pipefail
+# Optional dedicated host policy. Only touch the verified parent of the
+# shared root and image partition. blockdev uses 512-byte sectors.
+if [[ $1 == image-cache ]]; then
+    disk=$2
+    [[ $disk =~ ^[a-z][a-z0-9]+$ ]]
+    root=$(findmnt -n -o SOURCE -T /)
+    [[ $(lsblk -ndo TYPE "$root") == part ]]
+    [[ $(lsblk -ndo PKNAME "$root") == "$disk" ]]
+    [[ $(lsblk -ndo TYPE "/dev/$disk") == disk ]]
+    for path in /var/lib/docker /var/lib/containerd; do
+        [[ $(findmnt -n -o SOURCE -T "$path") == "$root" ]]
+    done
+    sectors=$(blockdev --getra "/dev/$disk")
+    if (( sectors > 256 )); then
+        blockdev --setra 256 "/dev/$disk"
+    fi
+    exit 0
+fi
+
 # Paths are supplied by root or the disposable VM test.
 image=$2
 store=$3
