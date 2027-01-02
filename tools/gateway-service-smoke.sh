@@ -112,6 +112,9 @@ restart
 if client curl --noproxy '*' -fsS --max-time 2 http://10.61.0.1:8080/ >/dev/null 2>&1; then exit 1; fi
 client ip address del 10.61.0.2/32 dev client0
 client ip address add 10.61.0.8/32 dev client0
+# Removing the last IPv4 address can flush the interface route.
+client ip route replace 10.61.0.1/32 dev client0 src 10.61.0.8
+client ip route get 10.61.0.1 | grep "dev client0 src 10.61.0.8"
 probe
 restart
 probe
