@@ -8,22 +8,80 @@ all firewall base chains. A later drop can override an earlier accept.
 
 Copy [the example](../examples/events/gateway.yml) outside the repository.
 Use SSH, a pinned host key and sudo. Replace all synthetic keys with distinct
-WireGuard public keys. Set gateway_key_file to a protected controller file
-containing only the server's private key. Use distinct private IPv4 addresses
+WireGuard public keys. Use distinct private IPv4 addresses
 within 10/8. Check that the nominated interface has the VPC address and
 none of the tunnel addresses overlap existing routes. Use [] when no other
 administrator targets exist. Verify console recovery. Leave bootstrap SSH
 and the existing recovery path in place.
 
+## Server identity
+
+Begin on one fresh target with `events_gateway.server_public_key: null`.
+Remove the obsolete `gateway_key_file` variable. Run these steps from
+a trusted controller with a pinned SSH login. No client or server private
+key belongs in the inventory.
+
 ```sh
 . .venv/bin/activate
-ansible-playbook -i "$INVENTORY" ansible/gateway.yml --limit gateways
+ansible-playbook -i "$INVENTORY" ansible/gateway.yml --limit "$HOST" -e gateway_identity_action=initialize
 ```
+
+Initialization installs dependencies and creates the server identity on
+the target at `/etc/wireguard/wg-events.key` with mode 0600. It ends
+before configuring the tunnel. A retry before configuration reports
+the same public key. Verify it through the pinned channel, record just
+that public value as `events_gateway.server_public_key` in the private
+repository and distribute it to clients. A normal run requires the pin.
+
+```sh
+ansible-playbook -i "$INVENTORY" ansible/gateway.yml --limit "$HOST"
+```
+
+The target derives the public key locally. Missing or mismatched state
+stops the apply. The private key stays outside the generated config.
+At startup systemd checks the pin again before wg-quick loads the file via
+its native wg set hook. Start only via the managed systemd unit.
+The service override disables stock reload. A stripped config omits the
+private key and raw syncconf can clear it. Apply peer changes through the
+playbook so identity verification runs before any controlled restart.
+Do not enable SaveConfig or replace a key during ordinary convergence.
+After applying, compare `sudo wg show wg-events public-key` with the pin
+and repeat the normal play. Verify each allowed and denied route.
+
+## Owner recovery
+
+The owner can escrow the server file once from an independent trusted
+workstation over a pinned connection directly into protected storage.
+Avoid terminal display, command arguments, history and shared logs.
+Verify the recovered identity against the recorded public pin. Losing
+the server without escrow requires a deliberate new identity and updating
+every client. No controller key file or vault connection is needed for
+ordinary operation.
+
+For an explicitly approved restore, keep the pin, use console or
+independent SSH and place the recovered key on the target as root at
+`/etc/wireguard/wg-events.restore`, mode 0600. Leave the final key path
+absent. This also supports adopting an existing controller-managed key
+after verifying the existing server public identity. Preserve the old
+configuration securely until verified. Never initialize a replacement.
+
+```sh
+ansible-playbook -i "$INVENTORY" ansible/gateway.yml --limit "$HOST" -e gateway_identity_action=restore
+```
+
+Recovery verifies the proposed key on the host and installs it without
+overwriting an existing file. It stops before activation. On failure
+inspect permissions and the expected public identity, preserving the
+known-good state. Remove any leftover staging copy securely after
+verification. Then run the ordinary play.
+
+## Routing
 
 Allow the configured UDP endpoint at the provider. The role owns only
 wg-events and the inet events table. It starts the firewall before the
 interface. Do not flush nftables while routing. After an interrupted update
-restart wg-quick@wg-events to pick up all files. Verify active peer addresses
+verify the identity with the installed helper before restarting the unit.
+Verify active peer addresses
 and both forward and reverse denials before closing bootstrap.
 
 | Peer | Client AllowedIPs, each /32 | Access |

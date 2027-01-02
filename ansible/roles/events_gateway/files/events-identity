@@ -1,0 +1,54 @@
+#!/bin/bash
+# Only public identity and action status may reach stdout.
+set -euo pipefail
+umask 077
+action=$1
+pin=$2
+directory=${3:-/etc/wireguard}
+cd "$directory"
+key=wg-events.key
+restore=wg-events.restore
+changed=retained
+
+fail() {
+    echo "$1" >&2
+    exit 1
+}
+
+public() {
+    [[ -f $1 && ! -L $1 && $(stat -c %u:%a "$1") == "$EUID:600" ]] ||
+        fail "Expected a protected regular identity file"
+    wg pubkey < "$1" 2>/dev/null || fail "Invalid gateway identity"
+}
+
+case "$action" in
+    initialize)
+        [[ $pin == unassigned && ! -e wg-events.conf && ! -L wg-events.conf &&
+            ! -e $restore && ! -L $restore ]] || fail "Initialization requires an unconfigured gateway"
+        if [[ ! -e $key && ! -L $key ]]; then
+            tmp=$(mktemp .wg-events.XXXXXXXX)
+            trap 'rm -f -- "$tmp"' EXIT
+            wg genkey > "$tmp"
+            public "$tmp" >/dev/null
+            ln -T "$tmp" "$key"
+            changed=initialized
+        fi
+        ;;
+    restore)
+        [[ $pin != unassigned && ! -e $key && ! -L $key ]] ||
+            fail "Recovery requires a pin and never replaces an installed key"
+        [[ $(public "$restore") == "$pin" ]] || fail "Recovery identity mismatch"
+        ln -T "$restore" "$key"
+        rm -- "$restore"
+        changed=restored
+        ;;
+    verify) ;;
+    *) fail "Unknown identity operation" ;;
+esac
+
+identity=$(public "$key")
+[[ $identity =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "Unexpected public identity"
+if [[ $action != initialize && $pin != "$identity" ]]; then
+    fail "Gateway identity mismatch"
+fi
+printf '%s %s\n' "$changed" "$identity"

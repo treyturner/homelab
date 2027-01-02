@@ -22,7 +22,7 @@ lint: setup
 	ruff format --check tools tests ansible
 	yamllint .github ansible examples tests/playbooks .yamllint.yml
 	actionlint
-	shellcheck examples/webhost/direct-deploy.sh tools/development-smoke.sh tools/gateway-smoke.sh tools/events-storage-smoke.sh ansible/roles/events/files/events-disk examples/events/queue-health.sh
+	shellcheck examples/webhost/direct-deploy.sh tools/development-smoke.sh tools/gateway-smoke.sh tools/events-storage-smoke.sh ansible/roles/events/files/events-disk examples/events/queue-health.sh ansible/roles/events_gateway/files/events-identity tools/gateway-service-smoke.sh
 	ansible-lint --offline $(PLAY) ansible/runner.yml ansible/webhost.yml ansible/development.yml ansible/gateway.yml ansible/events.yml ansible/ssh-access.yml
 	ansible-playbook --syntax-check -i $(INVENTORY) $(PLAY)
 

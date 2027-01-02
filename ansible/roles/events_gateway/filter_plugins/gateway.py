@@ -22,6 +22,11 @@ def gateway_valid(g):
         ) not in ipaddress.ip_network("10.0.0.0/8"):
             return False
     keys = {base64.b64decode(p["key"], validate=True) for p in peers.values()}
+    pin = g["server_public_key"]
+    if pin is not None:
+        raw = base64.b64decode(pin, validate=True)
+        if len(raw) != 32 or not any(raw) or raw in keys or base64.b64encode(raw).decode() != pin:
+            return False
     return bool(
         len(addresses) == len(set(addresses))
         and len(keys) == len(peers)

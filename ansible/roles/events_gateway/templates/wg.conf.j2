@@ -1,7 +1,7 @@
 [Interface]
 Address = {{ g.tunnel }}/32
 ListenPort = {{ g.port }}
-PrivateKey = {{ lookup('ansible.builtin.file', gateway_key_file) }}
+PostUp = wg set %i private-key /etc/wireguard/wg-events.key
 {% for peer in g.peers.values() %}
 
 [Peer]
