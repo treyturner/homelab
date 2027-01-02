@@ -328,3 +328,29 @@ The public test runs the playbook in disposable filesystem trees with fake
 credentials and no live SSH, systemd, package installation or cloud resources.
 Do not point staging at a real inventory. Full host, boot, release, recovery
 and transport checks require a separate authorized environment.
+
+### Existing managed sender
+
+For the [dedicated collector](events.md#connect-an-existing-web-host)
+omit the standalone receiver. Configure the same pinned Vector image as the
+collector in `trusted_webhost_telemetry.image`, the literal private IPv4
+address in `host`, port 6514 and the controller-side client directory in
+`certs`. Retain these settings on future full applies. Supply the installed
+app name, exact domains, edge name and image and any existing static site
+names, domains and digests. No release or CI credentials are needed.
+
+```sh
+ansible-playbook -i "$INVENTORY" ansible/webhost.yml --limit "$WEB" --tags web_telemetry
+```
+
+The tag checks the managed edge, takes the deploy lock and changes only
+the access logger by validated graceful reload. It converges the isolated
+sender project without reprovisioning the edge, app, backup or CI. Run
+again for zero changes. Compare public health, release, CI authorization
+and container IDs before and after. Verify a request with a synthetic
+header and query marker appears with site, status and duration only.
+Check real deployment and backup outcomes when available. Stop forwarding
+with `docker compose -p web-telemetry -f /etc/web-telemetry/compose.yml stop telemetry`
+on the web host. This preserves the bounded queue and local logs. Restore
+known-good inputs and reapply the tag to resume. A failed reload restores
+the prior Caddy file and verifies it against the running server.

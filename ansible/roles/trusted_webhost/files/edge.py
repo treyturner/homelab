@@ -180,7 +180,7 @@ def activate(path, config, edge):
         candidate.unlink(missing_ok=True)
 
 
-def reconcile(root, plan):
+def reconcile(root, plan, access=None):
     live = root == Path("/")
     app = plan["app"]
     edge = plan["edge"]
@@ -193,6 +193,8 @@ def reconcile(root, plan):
         raise ValueError("Resolve the site's unfinished deployment first")
     path = root / "srv/edge/config/caddy.json"
     config = json.loads(path.read_bytes())
+    if access is not None:
+        return reconcile_logging(root, plan, access, path, config)
     changed = merge(config, plan)
     for site, digest in plan["digests"].items():
         changed |= unpack(
@@ -235,16 +237,47 @@ def reconcile(root, plan):
     return changed or before != after
 
 
-def main(root):
-    plan = json.loads((root / "etc/webhost/sites.json").read_bytes())
+def reconcile_logging(root, plan, requested, path, config):
+    if {**plan, "domains": requested["domains"]} != requested:
+        raise ValueError("Reconcile the installed site inventory first")
+    edge = plan["edge"]
+    live = root == Path("/")
+    if live:
+        if (root / "etc/webhost/managed-app").read_text().strip() != plan["app"]:
+            raise ValueError("Wrong managed application")
+        info = json.loads(docker("inspect", edge))[0]
+        mounts = {m["Destination"]: m["Source"] for m in info["Mounts"] if m["RW"]}
+        if (
+            not info["State"]["Running"]
+            or info["Config"]["Image"] != plan["image"]
+            or mounts.get("/config") != "/srv/edge/state"
+            or not (root / "srv/edge/state/webhost-access").is_dir()
+        ):
+            raise ValueError("Check the running edge, image and writable state mount")
+        check_loaded(edge, config)
+    changed = access_logging(config, config["apps"]["http"]["servers"]["https"], requested)
+    if changed:
+        if live:
+            activate(path, config, edge)
+        else:
+            atomic(path, json.dumps(config).encode())
+    if requested != plan:
+        atomic(root / "etc/webhost/sites.json", json.dumps(requested).encode())
+        return True
+    return changed
+
+
+def main(root, access=None):
     lock = root / "srv/edge/config/deploy.lock"
     lock.mkdir()
     try:
-        if reconcile(root, plan):
+        plan = json.loads((root / "etc/webhost/sites.json").read_bytes())
+        if reconcile(root, plan, access):
             print("updated")
     finally:
         lock.rmdir()
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    logging_only = sys.argv[2:] == ["--access-only"]
+    main(Path(sys.argv[1]), json.loads(os.environ["WEBHOST_LOG_PLAN"]) if logging_only else None)

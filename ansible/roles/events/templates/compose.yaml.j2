@@ -76,6 +76,6 @@ services:
       - "{{ events_base }}/{{ config }}:/{{ config }}:ro"
 {% endif %}
 {% for mapping in files %}
-      - "{{ events_base }}/{{ mapping }}:ro"
+      - "{{ events_base }}/{{ 'web-' if name == 'vector' and events_web_kit is defined else '' }}{{ mapping }}:ro"
 {% endfor %}
 {% endfor %}

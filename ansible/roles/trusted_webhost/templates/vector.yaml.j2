@@ -37,6 +37,8 @@ transforms:
   measurements:
     type: remap
     inputs: [counters]
+    drop_on_abort: true
+    drop_on_error: true
     source: |
       if !includes(["memory_available_bytes", "memory_oom_kill_events_total",
                     "memory_swap_free_bytes", "load1", "logical_cpus"], .name) { abort }
@@ -69,6 +71,7 @@ transforms:
   deployments:
     type: remap
     inputs: [operations]
+    drop_on_abort: true
     drop_on_error: true
     source: |
       if starts_with(string!(.message), "backup ") {

@@ -1,6 +1,6 @@
 ---
 - name: Check target and transport
-  tags: [ci_access]
+  tags: [ci_access, web_telemetry]
   ansible.builtin.assert:
     that:
       - >-
@@ -16,6 +16,7 @@
       - not trusted_webhost_receiver or trusted_webhost_telemetry | length > 0
 
 - name: Check telemetry identity and pinned container
+  tags: [web_telemetry]
   when: trusted_webhost_telemetry | length > 0
   ansible.builtin.assert:
     that:
@@ -68,8 +69,36 @@
       diff: false
       when: not ansible_check_mode
 
+- name: Enable request logging on an existing managed sender only
+  tags: [never, web_telemetry]
+  vars:
+    app: "{{ trusted_webhost_app }}"
+    octet: '(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+    private_ip: '^(10\.{{ octet }}|172\.(1[6-9]|2[0-9]|3[01])|192\.168)(\.{{ octet }}){2}$'
+  block:
+    - name: Require explicit sender settings and a private live destination
+      ansible.builtin.assert:
+        that:
+          - not trusted_webhost_receiver and not trusted_webhost_prepare_only
+          - trusted_webhost_telemetry | length > 0
+          - not trusted_webhost_live or trusted_webhost_telemetry.host is match(private_ip)
+          - app.name is match('^[a-z][a-z0-9-]{0,19}$')
+          - app.domains is not string and app.domains | length > 0
+          - app.domains | reject('match', '^([a-z0-9-]+\.)+[a-z]{2,63}$') | list | length == 0
+
+    - name: Reconcile only managed access logging under the deployment lock
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, "-", "{{ trusted_webhost_root or '/' }}", "--access-only"]
+        stdin: "{{ lookup('ansible.builtin.file', 'edge.py') }}"
+      environment:
+        WEBHOST_LOG_PLAN: "{{ lookup('ansible.builtin.template', 'sites.json.j2') | from_json | to_json }}"
+      register: trusted_webhost_access
+      changed_when: "'updated' in trusted_webhost_access.stdout"
+      when: not ansible_check_mode
+
 - name: Prepare optional container telemetry
-  ansible.builtin.include_tasks: telemetry.yml
+  tags: [web_telemetry]
+  ansible.builtin.import_tasks: telemetry.yml
   when: trusted_webhost_telemetry | length > 0 and not ansible_check_mode and not trusted_webhost_prepare_only
 
 - name: Inspect the selected host without applying changes

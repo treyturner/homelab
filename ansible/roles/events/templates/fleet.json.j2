@@ -175,6 +175,59 @@
           "expr": "sum by (site) (rate(omniroute_tokens_total[5m]))"
         }
       ]
+    },
+    {
+      "id": 9,
+      "title": "Web request latency (5m)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "quantile_over_time(0.50, {device=\"web\"} | json site=\"site\",kind=\"kind\",latency_ms=\"latency_ms\" | kind=\"request\" | unwrap latency_ms | __error__=\"\" [5m]) by (site)",
+          "legendFormat": "p50 {% raw %}{{site}}{% endraw %}"
+        },
+        {
+          "refId": "B",
+          "expr": "quantile_over_time(0.95, {device=\"web\"} | json site=\"site\",kind=\"kind\",latency_ms=\"latency_ms\" | kind=\"request\" | unwrap latency_ms | __error__=\"\" [5m]) by (site)",
+          "legendFormat": "p95 {% raw %}{{site}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Web deployments and backups",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{device=\"web\"} | json kind=\"kind\" | kind=~\"backup|deploy\""
+        }
+      ]
     }
   ]
 }
