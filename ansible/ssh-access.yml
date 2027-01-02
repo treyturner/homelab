@@ -1,0 +1,69 @@
+---
+- name: Authorize explicitly named public SSH keys on existing Linux accounts
+  hosts: all
+  gather_facts: false
+  vars:
+    access_plan: "{{ lookup('ansible.builtin.file', access_root ~ '/ssh-grants.yml') | from_yaml }}"
+    access_local: "{{ access_stage is defined }}"
+    access_remove: "{{ access_retire | default({}) }}"
+  tasks:
+    - name: Select only explicit grants and constrain any retirement to one login
+      ansible.builtin.assert:
+        that:
+          - access_root is abs
+          - access_plan is mapping
+          - access_plan.get(inventory_hostname, {}) is mapping
+          - >-
+            (access_local and ansible_connection == 'local' and
+            access_stage is match('^/[-a-zA-Z0-9_./]+/access-stage$') and '..' not in access_stage)
+            or (not access_local and ansible_connection == 'ssh')
+          - >-
+            access_retire is not defined or
+            (ansible_play_hosts_all | length == 1 and
+            access_remove.account in access_plan.get(inventory_hostname, {}) and
+            access_remove.fingerprint is match('^SHA256:[A-Za-z0-9+/]{43}$'))
+
+    - name: Validate explicit accounts and public key names
+      ansible.builtin.assert:
+        that:
+          - item.key is match('^[a-z_][a-z0-9_-]{0,31}$')
+          - item.key != 'root'
+          - item.value is not string and item.value is sequence and item.value is not mapping
+          - item.value | length > 0
+          - item.value | reject('match', '^[a-zA-Z0-9_][-a-zA-Z0-9_.]*$') | list | length == 0
+      loop: "{{ access_plan.get(inventory_hostname, {}) | dict2items }}"
+
+    - name: Reject non-public or multiline input before sending it to a target
+      vars:
+        access_path: "{{ access_root }}/keys/ssh/{{ item.1 }}.pub"
+        access_line: "{{ lookup('ansible.builtin.file', access_path, decrypt=false) }}"
+      ansible.builtin.set_fact:
+        access_catalog: >-
+          {{ access_catalog | default({}) | combine({item.1: access_line})
+             if access_path is file and access_path is not link and access_line.splitlines() | length == 1
+             and access_line.split()[0] in ['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256']
+             else undef('Expected one plain public key per file') }}
+      loop: "{{ access_plan.get(inventory_hostname, {}) | dict2items | subelements('value') }}"
+      no_log: true
+
+    - name: Update authorized keys as the selected user without replacing unrelated entries
+      vars:
+        access_prefix: "{{ [] if access_local else ['/usr/bin/sudo', '-n', '-H', '-u', item.key, '--'] }}"
+        access_home: "{{ access_stage ~ '/' ~ item.key if access_local else '' }}"
+        access_request:
+          home: "{{ access_home }}"
+          check: "{{ ansible_check_mode }}"
+          keys: "{{ item.value | map('extract', access_catalog) | list }}"
+          retire: "{{ access_remove.fingerprint if access_remove.account | default('') == item.key else '' }}"
+      ansible.builtin.command:
+        argv: >-
+          {{ access_prefix + ['/usr/bin/python3', '-I', '-c',
+          lookup('ansible.builtin.file', playbook_dir ~ '/files/ssh_access.py')] }}
+        stdin: "{{ access_request | to_json }}"
+        expand_argument_vars: false
+      register: access_result
+      changed_when: access_result.stdout == 'changed'
+      check_mode: false
+      loop: "{{ access_plan.get(inventory_hostname, {}) | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"

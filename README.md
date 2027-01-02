@@ -63,3 +63,5 @@ capacity and workload parity. See the [architecture decision](docs/decisions/000
 Read the [security boundary](SECURITY.md) before running or changing workflows.
 
 The [private gateway](docs/gateway.md) separates operator, deployment and relay access on a dedicated host.
+
+Manage [per-host SSH grants](docs/ssh-access.md) separately from network access.
