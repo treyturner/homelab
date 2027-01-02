@@ -51,6 +51,9 @@ def test_collector(tmp_path):
         assert not service["volumes"][0]["bind"]["create_host_path"]
     for path in stage.glob("*.yaml"):
         yaml.safe_load(path.read_text())
+    throttle = yaml.safe_load((stage / "vector.yaml").read_text())["transforms"]["bounded"]
+    assert throttle["threshold"] == 200 and throttle["window_secs"] == 1
+    assert throttle["key_field"] == "{{ device }}"
     assert json.loads((stage / "fleet.json").read_text())["panels"]
     (tmp_path / "peer.key").unlink()
     assert apply().returncode != 0

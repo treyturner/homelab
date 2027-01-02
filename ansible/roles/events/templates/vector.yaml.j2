@@ -67,7 +67,7 @@ transforms:
     type: throttle
     inputs: [infra]
     threshold: 200
-    window_secs: 1000
+    window_secs: 1
     key_field: "{% raw %}{{ device }}{% endraw %}"
   received:
     type: remap
