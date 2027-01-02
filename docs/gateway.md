@@ -40,6 +40,9 @@ ansible-playbook -i "$INVENTORY" ansible/gateway.yml --limit "$HOST"
 The target derives the public key locally. Missing or mismatched state
 stops the apply. The private key stays outside the generated config.
 At startup wg-quick checks the pin again and loads the file via wg set.
+The service override disables stock reload. A stripped config omits the
+private key and raw syncconf can clear it. Apply peer changes through the
+playbook so identity verification runs before any controlled restart.
 Do not enable SaveConfig or replace a key during ordinary convergence.
 After applying, compare `sudo wg show wg-events public-key` with the pin
 and repeat the normal play. Verify each allowed and denied route.
@@ -76,7 +79,8 @@ verification. Then run the ordinary play.
 Allow the configured UDP endpoint at the provider. The role owns only
 wg-events and the inet events table. It starts the firewall before the
 interface. Do not flush nftables while routing. After an interrupted update
-restart wg-quick@wg-events to pick up all files. Verify active peer addresses
+verify the identity with the installed helper before restarting the unit.
+Verify active peer addresses
 and both forward and reverse denials before closing bootstrap.
 
 | Peer | Client AllowedIPs, each /32 | Access |
