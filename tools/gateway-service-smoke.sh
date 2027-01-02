@@ -14,7 +14,7 @@ drop=/run/systemd/system/$unit.d
 sudo test ! -e "$drop"
 sudo test ! -e "/etc/systemd/system/$unit.d"
 active=/etc/wireguard
-for file in wg-events.conf wg-events.key wg-test-client.key events.nft; do
+for file in wg-events.conf wg-events.key wg-test-client.key wg-test-laptop.key events.nft; do
   sudo test ! -e "$active/$file"
 done
 sudo test ! -e /usr/local/sbin/events-identity
@@ -33,7 +33,7 @@ cleanup() {
   sudo rm -f "$drop"/{00-test,policy}.conf
   sudo rmdir "$drop" || true
   sudo systemctl daemon-reload
-  sudo rm -f /usr/local/sbin/events-identity "$active"/{wg-events.conf,wg-events.key,wg-test-client.key,events.nft}
+  sudo rm -f /usr/local/sbin/events-identity "$active"/{wg-events.conf,wg-events.key,wg-test-client.key,wg-test-laptop.key,events.nft}
   rm -r "$tmp"
 }
 trap cleanup EXIT
@@ -108,7 +108,8 @@ hub ip link set test2 up
 laptop ip address add 192.0.2.6/30 dev test3
 laptop ip link set test3 up
 laptop ip link add laptop0 type wireguard
-laptop wg set laptop0 private-key "$tmp/laptop" peer "$pin" endpoint 192.0.2.5:51820 \
+sudo install -m 0600 "$tmp/laptop" "$active/wg-test-laptop.key"
+laptop wg set laptop0 private-key "$active/wg-test-laptop.key" peer "$pin" endpoint 192.0.2.5:51820 \
   allowed-ips 10.61.0.1/32
 laptop ip address add 10.61.0.6/32 dev laptop0
 laptop ip link set laptop0 up
