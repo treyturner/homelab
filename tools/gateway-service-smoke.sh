@@ -13,11 +13,17 @@ unit=wg-quick@wg-events.service
 drop=/run/systemd/system/$unit.d
 sudo test ! -e "$drop"
 sudo test ! -e "/etc/systemd/system/$unit.d"
-sudo test ! -e /etc/wireguard/wg-events.conf
+active=/etc/wireguard
+for file in wg-events.conf wg-events.key events.nft; do
+  sudo test ! -e "$active/$file"
+done
 sudo test ! -e /usr/local/sbin/events-identity
 hub() { sudo ip netns exec wg-test-hub "$@"; }
 client() { sudo ip netns exec wg-test-client "$@"; }
 cleanup() {
+  if (( $? != 0 )); then
+    sudo journalctl -u "$unit" -n 40 --no-pager || true
+  fi
   sudo systemctl stop "$unit" || true
   sudo ip netns pids wg-test-hub | xargs -r sudo kill || true
   sudo ip netns del wg-test-client || true
@@ -25,7 +31,7 @@ cleanup() {
   sudo rm -f "$drop"/{00-test,policy}.conf
   sudo rmdir "$drop" || true
   sudo systemctl daemon-reload
-  sudo rm -rf -- "$tmp/installed"
+  sudo rm -f /usr/local/sbin/events-identity "$active"/{wg-events.conf,wg-events.key,events.nft}
   rm -r "$tmp"
 }
 trap cleanup EXIT
@@ -53,21 +59,20 @@ render() {
 }
 render -e gateway_identity_action=restore
 render
-active=$tmp/installed
 sudo install -d -m 0700 "$active"
-sudo install -m 0700 "$stage/usr/local/sbin/events-identity" "$active"/events-identity
+sudo install -m 0700 "$stage/usr/local/sbin/events-identity" /usr/local/sbin/events-identity
 sudo install -m 0600 "$dir"/{wg-events.key,wg-events.conf,events.nft} "$active"/
 sudo mkdir "$drop"
 sudo tee "$drop/00-test.conf" >/dev/null <<EOF
 [Service]
 NetworkNamespacePath=/run/netns/wg-test-hub
 ExecStartPre=/usr/bin/test /proc/self/ns/net -ef /run/netns/wg-test-hub
-BindReadOnlyPaths=$active:/etc/wireguard
-BindReadOnlyPaths=$active/events-identity:/usr/local/sbin/events-identity
 EOF
 sudo install -m 0644 "$stage/etc/systemd/system/$unit.d/policy.conf" "$drop/policy.conf"
 sudo systemctl daemon-reload
 test "$(sudo systemctl show "$unit" -p CanReload --value)" = no
+hub /usr/local/sbin/events-identity verify "$pin"
+hub nft -c -f /etc/wireguard/events.nft
 sudo systemctl start "$unit"
 client ip link add client0 type wireguard
 client wg set client0 private-key /dev/stdin peer "$pin" endpoint 192.0.2.1:51820 \
